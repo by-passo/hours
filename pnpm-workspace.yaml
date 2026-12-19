@@ -1,0 +1,10 @@
+packages:
+  - apps/*
+  - packages/*
+overrides:
+  "vite": "npm:@voidzero-dev/vite-plus-core@8.4.4001"
+  "@qwik.dev/core>prettier": "-"
+onlyBuiltDependencies:
+  - esbuild
+  - sharp
+  - workerd

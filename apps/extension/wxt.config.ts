@@ -1,0 +1,17 @@
+import { defineConfig } from "wxt";
+import { localExtension } from "../../packages/contracts/local.ts";
+import { qwikClient } from "../../packages/ui/build.ts";
+export default defineConfig({
+  manifestVersion: 3,
+  dev: {
+    server: {
+      host: localExtension.hostname,
+      port: Number(localExtension.port),
+      origin: localExtension.origin,
+      strictPort: true
+    }
+  },
+  webExt: { disabled: true },
+  manifest: { name: "Passo Hours", description: "Start, stop and resume work in your Passo Hours workspace." },
+  vite: () => qwikClient
+});

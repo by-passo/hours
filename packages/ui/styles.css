@@ -1,0 +1,374 @@
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#f8f6f2, #11100f);
+  --card: light-dark(#fff, #1b1917);
+  --ink: light-dark(#26190e, #faf7f1);
+  --muted: light-dark(#5b5249, #c4bbb0);
+  --accent: light-dark(#452103, #ffbf8a);
+  --on: light-dark(#fff, #000);
+  --line: light-dark(#e4dfd7, #3e3935);
+  --soft: light-dark(#efe7dc, #34291f);
+  font:
+    14px/1.5 "Inter",
+    system-ui,
+    sans-serif;
+  color: var(--ink);
+  background: var(--bg);
+  font-variant-numeric: tabular-nums;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+* {
+  box-sizing: border-box;
+}
+body,
+p,
+h1,
+h2,
+h3 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+h1,
+h2,
+h3 {
+  color: var(--ink);
+  line-height: 1.2;
+  letter-spacing: -0.035em;
+}
+h1 {
+  font-size: clamp(26px, 3vw, 36px);
+}
+h2 {
+  font-size: 19px;
+}
+small,
+p,
+label {
+  color: var(--muted);
+}
+small {
+  display: block;
+  font-size: 12px;
+}
+button,
+input,
+select,
+a {
+  font: inherit;
+  color: inherit;
+}
+button,
+input,
+select {
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  padding: 9px 12px;
+  min-width: 0;
+  max-width: 100%;
+}
+input:not([type="checkbox"]),
+select {
+  width: 100%;
+  color: var(--ink);
+}
+input[type="checkbox"] {
+  accent-color: var(--accent);
+  width: 16px;
+  height: 16px;
+}
+button,
+a {
+  font-weight: 600;
+  cursor: pointer;
+  color: var(--accent);
+}
+button:hover,
+button[aria-pressed="true"] {
+  background: var(--soft);
+}
+button.primary {
+  background: var(--accent);
+  color: var(--on);
+  border-color: transparent;
+}
+button.primary:hover {
+  filter: brightness(1.15);
+}
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.row > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.row select,
+.row label {
+  flex: 1;
+  width: auto;
+}
+.row select.appearance {
+  flex: none;
+  width: 100px;
+}
+label.row {
+  flex: none;
+  gap: 4px;
+}
+form,
+.stack,
+.composer,
+main {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+label:not(.row) {
+  display: grid;
+  gap: 5px;
+  font-size: 13px;
+  font-weight: 500;
+}
+main {
+  gap: 24px;
+  padding: clamp(16px, 4vw, 58px);
+  max-width: 1340px;
+  width: 100%;
+  margin: auto;
+}
+.logo {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 19px;
+  font-weight: 750;
+  letter-spacing: -0.05em;
+}
+.logo span {
+  width: 29px;
+  height: 29px;
+  mask: url(../../apps/web/src/assets/brand/feet.svg) center/contain no-repeat;
+  background: var(--accent);
+}
+.card,
+.composer {
+  background: var(--card);
+  border: 1px solid var(--line);
+  padding: 20px;
+  border-radius: 16px;
+  box-shadow: 0 2px 4px #30140004;
+}
+.composer {
+  padding: 14px;
+  gap: 10px;
+}
+.composer form {
+  gap: 9px;
+}
+.composer .row {
+  flex-wrap: nowrap;
+}
+.composer time {
+  font-size: 20px;
+  font-weight: 650;
+}
+.live {
+  background: light-dark(#165d42, #91dfb8);
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+.popup {
+  width: 366px;
+}
+.popup main {
+  padding: 17px;
+  gap: 16px;
+}
+[role="alert"] {
+  padding: 12px;
+  border-radius: 10px;
+  color: light-dark(#922633, #ffb9ac);
+  background: light-dark(#ffebe4, #452120);
+}
+.shell {
+  display: grid;
+  grid-template-columns: 300px minmax(0, 1fr);
+  min-height: 100vh;
+}
+aside {
+  padding: 26px 18px;
+  background: var(--card);
+  border-right: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+nav {
+  display: grid;
+  gap: 4px;
+}
+nav button {
+  border: 0;
+  text-align: left;
+}
+nav button span {
+  display: inline-block;
+  width: 30px;
+  font-size: 18px;
+}
+.center {
+  max-width: 530px;
+  margin: 6vh auto;
+  padding: 16px;
+}
+.center .card {
+  padding: clamp(18px, 4vw, 36px);
+  gap: 22px;
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
+  gap: 16px;
+  align-items: start;
+}
+.tabs {
+  display: flex;
+  padding: 4px;
+  border-radius: 11px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+.tabs button {
+  border: none;
+  padding: 6px 12px;
+}
+.calendar {
+  overflow: auto;
+  padding: 0;
+}
+.days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(105px, 1fr));
+  min-width: 735px;
+}
+.day {
+  border-right: 1px solid var(--line);
+  text-align: center;
+}
+.day:last-child {
+  border: 0;
+}
+.day header {
+  padding: 16px 0;
+  border-bottom: 1px solid var(--line);
+}
+.day header strong {
+  display: block;
+  font-size: 22px;
+}
+.today {
+  background: var(--soft);
+}
+.slots {
+  position: relative;
+  height: 1344px;
+  background: repeating-linear-gradient(to bottom, transparent 0 55px, var(--line) 55px 56px);
+}
+.slots small {
+  height: 56px;
+  text-align: left;
+  padding: 3px 6px;
+  font-size: 11px;
+}
+.block {
+  position: absolute;
+  left: 3px;
+  right: 3px;
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 1.25;
+  text-align: left;
+  padding: 4px;
+  border-radius: 6px;
+  border: none;
+}
+.chip {
+  display: inline-block;
+  border-radius: 7px;
+  padding: 4px 8px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.list > div + div {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+.portal {
+  min-height: 100vh;
+  background: light-dark(#f8f6f2, #000);
+  --card: light-dark(#fff, #121211);
+}
+.portal main {
+  max-width: 900px;
+}
+.amount {
+  font-size: 30px;
+  font-weight: 680;
+  letter-spacing: -0.04em;
+}
+progress {
+  width: 100%;
+  accent-color: var(--accent);
+}
+@media (max-width: 840px) {
+  .shell {
+    display: block;
+  }
+  aside {
+    gap: 12px;
+    padding: 16px;
+  }
+  nav {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  nav button {
+    padding: 6px;
+  }
+  nav button span {
+    display: none;
+  }
+}
+@media print {
+  :root {
+    color-scheme: light !important;
+  }
+  aside,
+  button,
+  .tabs,
+  .appearance {
+    display: none !important;
+  }
+  .shell {
+    display: block;
+  }
+  .card {
+    break-inside: avoid;
+  }
+}

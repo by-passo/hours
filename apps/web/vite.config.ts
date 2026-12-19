@@ -1,0 +1,59 @@
+import { defineConfig } from "vite-plus";
+import { localApiOrigin } from "./server/local-origin.ts";
+import { supabaseApi } from "./server/supabase.ts";
+import { localWorkspace } from "../../packages/contracts/local.ts";
+import { qwikClient } from "../../packages/ui/build.ts";
+
+export default defineConfig({
+  ...qwikClient,
+  // Let the API respond to extension preflights, not Vite's general CORS handler.
+  server: { host: localWorkspace.hostname, port: Number(localWorkspace.port), strictPort: true, cors: false },
+  plugins: [
+    {
+      name: "hours-local-only",
+      configureServer(server) {
+        const { HOURS_DATABASE_URL, VITE_SUPABASE_URL, VITE_SUPABASE_PUBLISHABLE_KEY } = process.env;
+        if (
+          !HOURS_DATABASE_URL ||
+          !VITE_SUPABASE_URL ||
+          !VITE_SUPABASE_PUBLISHABLE_KEY ||
+          new URL(HOURS_DATABASE_URL).hostname !== localWorkspace.hostname ||
+          new URL(VITE_SUPABASE_URL).hostname !== localWorkspace.hostname
+        ) {
+          throw new Error("Run `pnpm dev` to start the workspace with local Supabase.");
+        }
+        const env = {
+          DATABASE_URL: HOURS_DATABASE_URL,
+          SUPABASE_URL: VITE_SUPABASE_URL,
+          SUPABASE_PUBLISHABLE_KEY: VITE_SUPABASE_PUBLISHABLE_KEY,
+          MCP_CLIENTS: process.env.MCP_CLIENTS
+        };
+        // Only the loopback Vite server can supply an owner without Supabase Auth.
+        const user =
+          process.env.VITE_LOCAL_AUTH === "1" ? undefined : async () => "00000000-0000-4000-8000-000000000001";
+        server.middlewares.use(async (req, res, next) => {
+          if (!req.url || !/^\/(api\/|mcp$|token$|\.well-known\/)/.test(req.url)) return next();
+          try {
+            const origin = localApiOrigin(req);
+            if (!origin) {
+              res.writeHead(403, { "Content-Type": "application/json" });
+              res.end(JSON.stringify({ error: `Open the local workspace at ${localWorkspace.origin}.` }));
+              return;
+            }
+            const chunks: Buffer[] = [];
+            for await (const chunk of req) chunks.push(chunk);
+            const request = new Request(origin + req.url, {
+              method: req.method,
+              headers: req.headers as HeadersInit,
+              body: chunks.length ? Buffer.concat(chunks) : undefined
+            });
+            const response = await supabaseApi(request, { ...env, ORIGIN: origin }, { ssl: false, user });
+            res.writeHead(response.status, Object.fromEntries(response.headers)).end(await response.text());
+          } catch (err) {
+            next(err);
+          }
+        });
+      }
+    }
+  ]
+});

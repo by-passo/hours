@@ -1,0 +1,52 @@
+project_id = "passo-hours"
+
+# Keep the default Supabase port range free for Shaliah and SYCU.
+[api]
+enabled = true
+port = 55421
+schemas = ["public", "graphql_public"]
+
+[db]
+port = 55422
+shadow_port = 55420
+major_version = 17
+
+[db.migrations]
+enabled = true
+
+[db.seed]
+enabled = false
+
+[studio]
+enabled = true
+port = 55423
+api_url = "http://127.0.0.1"
+
+[local_smtp]
+enabled = true
+port = 55424
+
+[auth]
+enabled = true
+site_url = "http://127.0.0.1:5240"
+enable_signup = true
+
+[auth.email]
+enabled = true
+enable_confirmations = true
+otp_length = 6
+otp_expiry = 600
+
+[auth.email.template.confirmation]
+subject = "Confirm your Passo Hours email"
+content_path = "./supabase/templates/otp.html"
+
+[auth.email.template.magic_link]
+subject = "Your Passo Hours sign-in code"
+content_path = "./supabase/templates/otp.html"
+
+[edge_runtime]
+enabled = false
+
+[analytics]
+enabled = false

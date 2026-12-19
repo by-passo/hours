@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.output/
+.wxt/
+.wrangler/
+.dev.vars*
+.env*
+!.env.example
+.local/
+supabase/.temp/
+supabase/.branches/
+*.log

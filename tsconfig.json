@@ -1,0 +1,16 @@
+{
+  "compilerOptions": {
+    "target": "ES2023",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "allowImportingTsExtensions": true,
+    "jsx": "react-jsx",
+    "jsxImportSource": "@qwik.dev/core",
+    "types": ["node", "vite-plus/client"]
+  },
+  "include": ["apps", "packages", "tests", "deploy", "vite.config.ts"],
+  "exclude": ["**/.output", "**/.wxt", "**/dist", "**/node_modules"]
+}

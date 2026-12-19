@@ -1,0 +1,34 @@
+{
+  "name": "passo-hours",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.33.0",
+  "scripts": {
+    "dev": "node apps/dev-cli/src/main.ts",
+    "supabase:start": "node apps/dev-cli/src/main.ts --services supabase",
+    "supabase:status": "supabase status",
+    "supabase:stop": "supabase stop",
+    "build": "vp build apps/web && pnpm --filter @hours/extension build",
+    "test": "vp test run",
+    "test:dev": "vp test run apps/dev-cli",
+    "test:browser": "pnpm --filter @hours/extension build && node tests/browser.ts",
+    "format": "vp fmt .",
+    "lint": "vp lint .",
+    "check": "vp check .",
+    "deploy": "node deploy/cloudflare.ts"
+  },
+  "dependencies": {
+    "@qwik.dev/core": "2.0.0-rc.6",
+    "@supabase/supabase-js": "^2.90.0",
+    "postgres": "^3.4.8",
+    "zod": "^4.3.0"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.3.15",
+    "@types/node": "^22.0.0",
+    "playwright": "^1.58.0",
+    "supabase": "3.4.0",
+    "vite-plus": "1.11.1",
+    "wrangler": "^4.176.0"
+  }
+}

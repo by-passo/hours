@@ -1,0 +1,11 @@
+{
+  "name": "@hours/dev-cli",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node src/main.ts"
+  },
+  "dependencies": {
+    "@clack/prompts": "1.8.1"
+  }
+}
