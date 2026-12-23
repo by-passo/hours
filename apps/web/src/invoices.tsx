@@ -1,25 +1,29 @@
-import { component$, useSignal } from "@qwik.dev/core";
-import { find, type Invoice, type Workspace } from "../../../packages/contracts/index.ts";
-import {
-  field,
-  formHandler,
-  logo,
-  money,
-  now,
-  target,
-  theme,
-  type Send,
-  type Theme
-} from "../../../packages/ui/common.tsx";
+import { component$, Fragment, useSignal } from "@qwik.dev/core";
+import { hasCurrency, type Invoice } from "../../../packages/contracts/index.ts";
+import { field, formHandler, money, now, target, type Send } from "../../../packages/ui/common.tsx";
+import { AmountInput } from "../../../packages/ui/rate-field.tsx";
+import { parseAmount } from "../../../packages/ui/money.ts";
 import { duration, localDay } from "../../../packages/tracking/index.ts";
+import { InvoiceDashboard, invoiceStatus } from "./invoice-dashboard.tsx";
+import { InvoiceEditor, sheet } from "./invoice-editor.tsx";
+import { allInvoices, draftAction, workByClient } from "./invoice-overview.ts";
+import { HeldHours } from "./clockify-review.tsx";
+import { BillingSetup } from "./settings.tsx";
+import { ArrowLeft, CaretRight, Icon, Pencil, Trash } from "../../../packages/ui/icon.tsx";
+import { InvoiceDocument } from "../../../packages/ui/invoice-document.tsx";
+import { nextNumber } from "../../../packages/billing/index.ts";
+import { reviewable } from "../../../packages/import/archive.ts";
+import { EmptyState, SectionHeading } from "../../../packages/ui/primitives.tsx";
+import type { PerspectiveProps } from "./perspective-header.tsx";
+import { chooseClient } from "./perspective.ts";
+import "./invoices.css";
 
-export function documentCard(i: Invoice, send?: Send) {
-  const status = !i.number ? "Draft" : !i.balance ? "Paid" : i.balance < i.total ? "Partial" : "Open";
+function documentCard(i: Invoice, send: Send, today: string, paymentOpen = false) {
   return (
     <section key={i.id} class="card stack">
       <div class="row">
         <strong>
-          {status}　{i.number}
+          {invoiceStatus(i, today)}　{i.number}
         </strong>
         <strong>
           {money(i.balance, i.currency)} {i.currency}
@@ -34,9 +38,14 @@ export function documentCard(i: Invoice, send?: Send) {
           <p>
             {i.issuer} → {i.recipient} {i.address}
           </p>
-          <h2>{i.description}</h2>
+          {i.from && i.through && (
+            <p>
+              Service period · {i.from} – {i.through}
+            </p>
+          )}
           {i.lines.map((l) => (
-            <div key={l.price} class="row">
+            <div key={JSON.stringify([l.description, l.price])} class="row">
+              <span>{l.description ?? i.description}</span>
               {duration(l.seconds)} × {money(l.price, i.currency)}/h<strong>{money(l.amount, i.currency)}</strong>
             </div>
           ))}
@@ -49,159 +58,293 @@ export function documentCard(i: Invoice, send?: Send) {
               <strong>{money(r.amount, i.currency)}</strong>
             </div>
           ))}
-          {i.balance > 0 && <p>{i.instructions}</p>}
+          {i.note && <p class="invoice-note">{i.note}</p>}
+          {i.balance > 0 && <p class="invoice-note">{i.instructions}</p>}
         </div>
       </details>
-      {send &&
-        (!i.number ? (
-          <div class="row">
-            <button onClick$={() => send("discard_draft", target(i))}>Discard</button>
-            <button class="primary" onClick$={() => send("issue_invoice", target(i))}>
-              Issue invoice
-            </button>
-          </div>
-        ) : (
-          i.balance > 0 && (
-            <details>
-              <summary>Record payment</summary>
-              <form
-                preventdefault:submit
-                onSubmit$={formHandler(async (f, el) => {
-                  if (
-                    await send("record_payment", {
-                      ...target(i),
-                      amount: Math.round(Number(field(f, "amount")) * 100),
-                      currency: i.currency,
-                      date: field(f, "date"),
-                      method: field(f, "method"),
-                      reference: field(f, "reference")
-                    })
-                  )
-                    el.reset();
-                })}
-              >
-                <p>Only record funds already received. This does not move money.</p>
-                <div class="row">
-                  <label>
-                    Amount ({i.currency})
-                    <input type="number" min="0.01" step="0.01" max={i.balance / 100} name="amount" required />
-                  </label>
-                  <label>
-                    Received
-                    <input type="date" name="date" required />
-                  </label>
-                </div>
-                <label>
-                  Method
-                  <input name="method" required />
-                </label>
-                <label>
-                  Reference
-                  <input name="reference" required />
-                </label>
-                <button class="primary">Record receipt</button>
-              </form>
-            </details>
-          )
-        ))}
+      {i.number && i.balance > 0 && (
+        <details open={paymentOpen}>
+          <summary>Record payment</summary>
+          <form
+            preventdefault:submit
+            onSubmit$={formHandler(async (f, el) => {
+              if (
+                await send("record_payment", {
+                  ...target(i),
+                  amount: parseAmount(field(f, "amount"), i.currency),
+                  currency: i.currency,
+                  date: field(f, "date"),
+                  method: field(f, "method"),
+                  reference: field(f, "reference")
+                })
+              )
+                el.reset();
+            })}
+          >
+            <p>Only record funds already received. This does not move money.</p>
+            <div class="row">
+              <label>
+                Amount ({i.currency})
+                <AmountInput code={i.currency} name="amount" max={i.balance} />
+              </label>
+              <label>
+                Received
+                <input type="date" name="date" required />
+              </label>
+            </div>
+            <label>
+              Method
+              <input name="method" required />
+            </label>
+            <label>
+              Reference
+              <input name="reference" required />
+            </label>
+            <button class="primary">Record receipt</button>
+          </form>
+        </details>
+      )}
     </section>
   );
 }
-export const Invoices = component$(({ w, send }: { w: Workspace; send: Send }) => {
-  const selected = useSignal(w.clients[0]?.id);
-  const client = selected.value;
-  const eligible = w.entries.filter(
-    (e) => e.end && e.billable && !e.invoice && find(w.projects, e.project).client === client
-  );
-  if (!client) return <p>Create a client first.</p>;
+type InvoiceProps = PerspectiveProps & {
+  send: Send;
+  openImport$: () => void;
+  initialInvoiceId?: string;
+  returnToProject$?: () => void;
+};
+type InvoiceScreen =
+  | { view: "list" | "choose" }
+  | { view: "detail"; id: string; payment?: boolean }
+  | { view: "edit"; client: string; id?: string; payment?: boolean };
+
+export const Invoices = component$((props: InvoiceProps) => {
+  const screen = useSignal<InvoiceScreen>(() => {
+    const id = props.initialInvoiceId;
+    return id && props.w.invoices.some((i) => i.id === id) ? { view: "detail", id } : { view: "list" };
+  });
+  const region = useSignal<HTMLDivElement>();
+  function navigate(next: InvoiceScreen) {
+    // A row near the bottom of a narrow list can sit a whole screen below
+    // the receipt form. Move to the invoice area, not the stacked sidebar.
+    const root = region.value;
+    if (root && root.getBoundingClientRect().top < 0) root.scrollIntoView();
+    root?.focus({ preventScroll: true });
+    screen.value = next;
+  }
   return (
-    <div class="stack">
-      <label>
-        Client
-        <select value={client} onChange$={(_, el) => (selected.value = el.value)}>
-          {w.clients.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.name}
-            </option>
-          ))}
-        </select>
-      </label>
-      {eligible.length ? (
-        <form
-          key={client}
-          class="card"
-          preventdefault:submit
-          onSubmit$={formHandler(async (f, el) => {
-            if (
-              await send("save_invoice_draft", {
-                client,
-                entries: eligible.filter((e) => f.has(e.id)).map(target),
-                description: field(f, "description"),
-                instructions: field(f, "instructions"),
-                due: field(f, "due")
-              })
-            )
-              el.reset();
-          })}
-        >
-          <h2>Prepare a draft</h2>
-          {eligible.map((e) => (
-            <label key={e.id} class="row">
-              <input type="checkbox" name={e.id} checked />
-              {localDay(e.start, w.issuer.zone)} · {e.memo} · {duration(e.end! - e.start)}
-            </label>
-          ))}
-          <label>
-            Public description
-            <input name="description" required placeholder="Private memos stay internal" />
-          </label>
-          <label>
-            Payment instructions
-            <input name="instructions" required />
-          </label>
-          <label>
-            Due date
-            <input name="due" type="date" min={localDay(now(), w.issuer.zone)} required />
-          </label>
-          <button>Save draft</button>
-        </form>
-      ) : (
-        <p>No unbilled sessions available.</p>
-      )}
-      {w.invoices.filter((i) => i.client === client).map((i) => documentCard(i, send))}
+    <div class="invoice-region" tabIndex={-1} ref={region}>
+      <InvoiceView key="view" {...props} route={screen.value} navigate$={navigate} />
     </div>
   );
 });
-export type PortalData = { issuer: string; client: string; invoices: Invoice[] };
-export const Portal = component$(({ data }: { data: PortalData }) => {
-  const key = `appearance:${data.client}`;
-  const mode = useSignal<Theme>((localStorage.getItem(key) as Theme) || "system");
-  const { invoices } = data;
-  return (
-    <div class="portal">
-      <main>
-        <div class="row">
-          {logo()}
-          {theme(mode.value, (m) => {
-            mode.value = m;
-            localStorage.setItem(key, m);
+
+type ViewProps = InvoiceProps & { route: InvoiceScreen; navigate$: (next: InvoiceScreen) => void };
+const InvoiceView = component$((props: ViewProps) => {
+  const { w, send, openImport$, route, navigate$, initialInvoiceId, returnToProject$ } = props;
+  const perspective = props.perspective.value;
+  const filters = useSignal(() => ({ ...allInvoices }));
+  const busy = useSignal(false);
+  const current = "id" in route && route.id ? w.invoices.find((i) => i.id === route.id) : undefined;
+  const today = localDay(now(), w.issuer.zone);
+  const fromProject = route.view === "detail" && route.id === initialInvoiceId && !!returnToProject$;
+  function back() {
+    if (fromProject) returnToProject$();
+    else navigate$({ view: "list" });
+  }
+  const clients = w.clients.filter(hasCurrency);
+  const destination = fromProject ? "project" : "invoices";
+  const backButton = (
+    <button class="invoice-back" aria-label={`Back to ${destination}`} onClick$={back} disabled={busy.value}>
+      <Icon icon={ArrowLeft} />
+      {fromProject ? "Project" : "Invoices"}
+    </button>
+  );
+  if ("id" in route && route.id && (!current || (route.view === "edit" && current.number)))
+    return (
+      <div class="invoice-detail stack">
+        <SectionHeading level={1} title="Invoices" />
+        <EmptyState title="This draft is no longer available">
+          <button onClick$={back}>Back to {destination}</button>
+        </EmptyState>
+      </div>
+    );
+  if (route.view === "detail" && current) {
+    const model = sheet(w, current);
+    const next = nextNumber(w, today);
+    const correction = draftAction(current, model.address, today);
+    return (
+      <div class="invoice-detail stack" key={`detail-${current.id}`}>
+        {backButton}
+        {!current.number ? (
+          <Fragment key="draft-actions">
+            <SectionHeading level={1} title="Review draft" subtitle={`${model.recipient} · ${current.currency}`}>
+              <button
+                disabled={busy.value}
+                onClick$={() =>
+                  navigate$({ view: "edit", client: current.client, id: current.id, payment: !!correction })
+                }
+              >
+                <Icon icon={Pencil} size={14} />
+                Edit draft
+              </button>
+              <button
+                class="invoice-discard"
+                disabled={busy.value}
+                onClick$={async () => {
+                  if (busy.value) return;
+                  if (!confirm("Discard this private draft and release its time?")) return;
+                  busy.value = true;
+                  if (await send("discard_draft", target(current))) back();
+                  busy.value = false;
+                }}
+              >
+                <Icon icon={Trash} size={14} />
+                Discard
+              </button>
+              <button
+                class="primary"
+                disabled={busy.value || !!correction}
+                onClick$={async () => {
+                  if (busy.value) return;
+                  busy.value = true;
+                  await send("issue_invoice", { ...target(current), expectedNumber: next.number });
+                  busy.value = false;
+                }}
+              >
+                Issue invoice
+              </button>
+            </SectionHeading>
+            <div class="invoice-summary">
+              <div>
+                <small>Next number</small>
+                <strong>{next.number}</strong>
+              </div>
+              <div>
+                <small>Draft total</small>
+                <strong>
+                  {money(current.total, current.currency)} {current.currency}
+                </strong>
+              </div>
+            </div>
+            {correction && <p role="alert">{correction} under Edit draft before issuing.</p>}
+            <p>
+              Check the service dates, payment destination and total. Issuing assigns a permanent number and publishes
+              this invoice to the client’s portal. You can’t edit it afterwards. No email will be sent.
+            </p>
+          </Fragment>
+        ) : (
+          <>
+            <SectionHeading level={1} title="Invoice" subtitle={model.recipient} />
+            {documentCard(current, send, today, route.payment)}
+          </>
+        )}
+        <InvoiceDocument invoice={model} />
+      </div>
+    );
+  }
+  const work = workByClient(w);
+  const eligible = clients.filter((c) => work.has(c.id));
+  function start(client: string) {
+    navigate$({ view: "edit", client });
+  }
+  if (route.view === "edit") {
+    if (!w.issuer.name) return <BillingSetup key="issuer" w={w} send={send} onCancel$={back} />;
+    return (
+      <InvoiceEditor
+        key={current?.id ?? route.client}
+        w={w}
+        client={route.client}
+        clients={eligible}
+        changeClient$={(client) => {
+          props.changePerspective$(chooseClient(props.perspective.value, client));
+          start(client);
+        }}
+        invoice={current}
+        initialProjectId={perspective.project || undefined}
+        payment={route.payment}
+        send={send}
+        close$={back}
+        saved$={() => {
+          filters.value = { ...allInvoices };
+          back();
+        }}
+      />
+    );
+  }
+  if (route.view === "choose")
+    return (
+      <section class="invoice-detail stack">
+        {backButton}
+        <SectionHeading level={1} title="New invoice" subtitle="Choose the client to bill." />
+        <div class="card stack list">
+          {clients.map((c) => {
+            const sessions = work.get(c.id) ?? [];
+            return (
+              <div class="row" key={c.id}>
+                <div>
+                  <strong>
+                    {c.name} · {c.currency}
+                  </strong>
+                  <small>{duration(sessions.reduce((s, { entry }) => s + entry.end! - entry.start, 0))} unbilled</small>
+                </div>
+                {sessions.length ? (
+                  <button
+                    class="invoice-next"
+                    onClick$={() => {
+                      props.changePerspective$(chooseClient(props.perspective.value, c.id));
+                      start(c.id);
+                    }}
+                  >
+                    Review <Icon icon={CaretRight} size={14} />
+                  </button>
+                ) : (
+                  <small>No entries</small>
+                )}
+              </div>
+            );
           })}
         </div>
-        <h1>{data.issuer}</h1>
-        <div class="card">
-          <p>Balance due</p>
-          <div class="amount">
-            {money(
-              invoices.reduce((n, i) => n + i.balance, 0),
-              invoices[0]?.currency ?? "USD"
-            )}{" "}
-            {invoices[0]?.currency}
-          </div>
+      </section>
+    );
+  const client = perspective.client;
+  const sessions = (client ? (work.get(client) ?? []) : Array.from(work.values()).flat()).filter(
+    ({ project }) => !perspective.project || project.id === perspective.project
+  );
+  return (
+    <div class="stack" key="overview">
+      <InvoiceDashboard
+        key="dashboard"
+        {...props}
+        today={today}
+        filters={filters}
+        available={{
+          count: sessions.length,
+          seconds: sessions.reduce((s, { entry }) => s + entry.end! - entry.start, 0)
+        }}
+        openImport$={openImport$}
+        create$={() => {
+          if (client && eligible.some((item) => item.id === client)) start(client);
+          else if (eligible.length === 1) start(eligible[0].id);
+          else navigate$({ view: "choose" });
+        }}
+        open$={(invoice, action) => {
+          navigate$(
+            action === "fix"
+              ? { view: "edit", client: invoice.client, id: invoice.id, payment: true }
+              : { view: "detail", id: invoice.id, payment: action === "payment" }
+          );
+        }}
+      />
+      {w.clockify && !perspective.client && !perspective.project && (
+        <div class="clockify invoice-held" key="held">
+          <HeldHours history={w.clockify} entries={w.entries} zone={w.issuer.zone} send={send} />
         </div>
-        <h2>Invoices</h2>
-        {!invoices.length && <p>No invoices issued yet.</p>}
-        {invoices.map((i) => documentCard(i))}
-      </main>
+      )}
+      {w.clockify?.time.some((row) => !row.confirmed && reviewable(row)) &&
+        (perspective.client || perspective.project) && (
+          <p class="invoice-perspective-note">Held import hours are available under All clients and All projects.</p>
+        )}
     </div>
   );
 });

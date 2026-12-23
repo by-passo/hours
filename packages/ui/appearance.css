@@ -1,0 +1,68 @@
+.appearance {
+  --button-size: 34px;
+  --position: 0;
+  position: relative;
+  width: fit-content;
+  padding: 3px;
+  border-radius: 99px;
+  background: var(--soft);
+  border: 1px solid var(--line);
+}
+.appearance[data-mode="light"] {
+  --position: 1;
+}
+.appearance[data-mode="dark"] {
+  --position: 2;
+}
+.appearance::before {
+  content: "";
+  position: absolute;
+  width: var(--button-size);
+  height: var(--button-size);
+  border-radius: 50%;
+  background: var(--card);
+  box-shadow:
+    0 1px 3px #28180a12,
+    inset 0 0 0 1px var(--control-edge);
+  transform: translateX(calc(var(--position) * 100%));
+}
+.appearance .ui-tabs {
+  position: relative;
+  padding: 0;
+  flex-wrap: nowrap;
+  background: transparent;
+}
+.appearance .ui-tabs button {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  padding: 0;
+  width: var(--button-size);
+  height: var(--button-size);
+  background: transparent;
+  box-shadow: none;
+}
+.appearance .ui-tabs button[aria-pressed="true"] {
+  color: var(--accent);
+  background: transparent;
+  box-shadow: none;
+}
+@media screen and (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  .appearance::before {
+    transition: transform 220ms cubic-bezier(0.25, 0.85, 0.3, 1);
+  }
+  .appearance button:not(:first-of-type) .ph {
+    transition: transform 260ms ease-out;
+  }
+  .appearance button:nth-of-type(2)[aria-pressed="false"] .ph {
+    transform: rotate(-60deg) scale(0.88);
+  }
+  .appearance button:last-of-type[aria-pressed="false"] .ph {
+    transform: rotate(35deg) scale(0.88);
+  }
+}
+@media (pointer: coarse) {
+  .appearance {
+    --button-size: 44px;
+  }
+}

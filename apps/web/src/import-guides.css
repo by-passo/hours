@@ -1,0 +1,297 @@
+.import-guide-outputs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  container-type: inline-size;
+  overflow-wrap: anywhere;
+}
+.import-guide,
+.import-guide-outputs li {
+  display: grid;
+  min-width: 0;
+}
+.import-guide .import-guide-link {
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--accent);
+  font-size: 12px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.import-guide .import-guide-link:hover {
+  text-decoration-thickness: 2px;
+}
+.import-guide-path {
+  font-weight: 620;
+  color: var(--accent);
+  background: var(--soft);
+  border-radius: 5px;
+  padding: 1px 5px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+  line-height: 1.75;
+}
+.import-guide-outputs li:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+
+.import-benefit[data-art="projects"] {
+  --drawing: url("./assets/import/projects.svg");
+  --tint: #68c7aa;
+}
+.import-benefit[data-art="invoices"] {
+  --drawing: url("./assets/import/invoices.svg");
+  --tint: #b89ae3;
+}
+.import-benefit {
+  --edge: color-mix(in srgb, var(--tint) 28%, var(--line));
+  --wash: color-mix(in srgb, var(--tint) 16%, transparent);
+  position: relative;
+  display: block;
+  isolation: isolate;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  padding: 13px min(33%, 106px) 14px 14px;
+  min-height: 94px;
+  background: radial-gradient(ellipse 95% 130% at 100% 100%, var(--wash), transparent), var(--panel-alt);
+  color: var(--ink);
+  text-align: left;
+  line-height: 1.36;
+
+  strong {
+    display: block;
+    margin-bottom: 4px;
+    font-size: 15px;
+    font-weight: 650;
+    letter-spacing: -0.035em;
+  }
+  > span {
+    font-size: 13px;
+    font-weight: 450;
+    color: var(--muted);
+  }
+  &::before,
+  &::after {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    pointer-events: none;
+  }
+  &::before {
+    inset: 0;
+    background: radial-gradient(var(--edge) 0.9px, transparent 1px) right top / 10px 10px;
+    mask-image: radial-gradient(ellipse 150px 90px at bottom right, #000, transparent);
+  }
+  &::after {
+    width: min(30%, 90px);
+    aspect-ratio: 176 / 136;
+    bottom: 9px;
+    right: 7px;
+    background: var(--drawing) center / contain no-repeat;
+    filter: drop-shadow(0 5px 5px #2b15041f);
+  }
+}
+@container (width < 480px) {
+  .import-guide-outputs li {
+    grid-column: 1 / -1;
+  }
+}
+@media (forced-colors: active) {
+  .import-benefit {
+    border-color: ButtonText;
+  }
+}
+
+:root:has(.import-guide-dialog:modal) {
+  overflow: hidden;
+}
+dialog.import-guide-dialog {
+  --gutter: clamp(12px, 4vw, 24px);
+  padding: 0;
+  width: min(730px, 100% - 24px);
+  max-width: none;
+  max-height: calc(100dvh - 24px);
+  overscroll-behavior: contain;
+  scroll-padding-top: 80px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  box-shadow: 0 18px 70px #1d0f0438;
+  background: var(--card);
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.5;
+
+  &::backdrop {
+    background: #180e0373;
+    backdrop-filter: blur(2px);
+  }
+  header {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 14px var(--gutter);
+    background: var(--card);
+  }
+  header h2 {
+    margin: 0;
+    font-size: clamp(18px, 5.5vw, 22px);
+    letter-spacing: -0.035em;
+  }
+  button {
+    flex: none;
+    margin-left: auto;
+    width: 34px;
+    min-height: 34px;
+    padding: 0;
+    border-color: var(--line);
+    border-radius: 50%;
+    color: var(--ink);
+  }
+  figure {
+    margin: 0;
+    min-width: 0;
+  }
+  img {
+    display: block;
+    width: 100%;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+  }
+  figcaption {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0 8px;
+    flex-wrap: wrap;
+    padding-top: 4px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  a {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-height: 26px;
+    text-underline-offset: 3px;
+  }
+  a.import-guide-path {
+    display: inline;
+  }
+  h3 {
+    margin: 0 0 11px;
+    font-size: 15px;
+    letter-spacing: -0.015em;
+    line-height: 1.35;
+  }
+  ol {
+    margin: 0;
+    padding-left: 20px;
+  }
+  ol li {
+    padding-left: 4px;
+  }
+  ol li::marker {
+    font-weight: 650;
+    color: var(--accent);
+  }
+  ol li + li {
+    margin-top: 9px;
+  }
+  p {
+    border-top: 1px solid var(--line);
+    margin: 18px 0;
+    padding-top: 14px;
+    font-size: 13px;
+  }
+  .import-guide-open {
+    display: flex;
+    justify-content: center;
+    width: fit-content;
+    margin-left: auto;
+    padding: 9px 15px;
+    min-height: 40px;
+    border-radius: 9px;
+    background: var(--accent);
+    color: var(--on);
+    font-size: 13px;
+    font-weight: 650;
+    text-decoration: none;
+  }
+  .import-guide-open:hover {
+    box-shadow:
+      0 0 0 2px var(--card),
+      0 0 0 3px var(--accent);
+  }
+}
+.import-guide-body {
+  padding: 0 var(--gutter) var(--gutter);
+}
+.import-guide-outputs {
+  margin: 0 0 24px;
+  padding: 0;
+  list-style: none;
+}
+.import-guide-instructions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 49%;
+  align-items: start;
+  gap: 24px;
+}
+@media (max-width: 680px) {
+  .import-guide-instructions {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+  .import-guide-instructions figure {
+    width: min(100%, 370px);
+    margin-inline: auto;
+  }
+}
+@media (max-width: 464px) {
+  dialog.import-guide-dialog .import-guide-open {
+    width: 100%;
+  }
+}
+@media (pointer: coarse) {
+  dialog.import-guide-dialog {
+    button {
+      width: 44px;
+      min-height: 44px;
+    }
+    a,
+    .import-guide-open {
+      min-height: 44px;
+    }
+  }
+}
+@media screen and (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  .import-guide-dialog,
+  .import-guide-dialog::backdrop {
+    transition:
+      opacity 150ms ease-out,
+      translate 190ms cubic-bezier(0.2, 0.85, 0.23, 1),
+      display 190ms allow-discrete,
+      overlay 190ms allow-discrete;
+    opacity: 0;
+  }
+  .import-guide-dialog {
+    translate: 0 8px;
+  }
+  .import-guide-dialog[open],
+  .import-guide-dialog[open]::backdrop {
+    opacity: 1;
+    translate: none;
+    @starting-style {
+      opacity: 0;
+    }
+  }
+  .import-guide-dialog[open] {
+    @starting-style {
+      translate: 0 8px;
+    }
+  }
+}

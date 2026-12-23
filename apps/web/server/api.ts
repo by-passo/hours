@@ -1,16 +1,21 @@
 import { z } from "zod";
-import { Invalid, requireValid, find } from "../../../packages/contracts/index.ts";
+import { deleteAccountInput, Invalid, requireValid, find } from "../../../packages/contracts/index.ts";
+import { portalData, progressScope } from "../../../packages/billing/portal.ts";
+import { recentWeeks } from "../../../packages/billing/calendar.ts";
+import { challengePattern } from "../../../packages/contracts/extension.ts";
+import { digest } from "../../../packages/contracts/digest.ts";
 import { handleMcp, tools } from "../../../packages/mcp/index.ts";
-import { digest, load, execute, type Database, type Query } from "./service.ts";
+import { deleteAccount, load, execute, type Database, type Query } from "./service.ts";
 
 export interface Config {
   origin: string;
   clients: Record<string, string>;
-  user: (token: string) => Promise<string | null>;
+  user: (token: string) => Promise<{ id: string; email?: string } | null>;
 }
-const extensionTools = ["start_timer", "stop_timer", "switch_timer", "set_theme"];
+const extensionTools = ["start_timer", "stop_timer", "switch_timer"];
+const extensionHistory = "read_history";
 const grantSchema = z.discriminatedUnion("kind", [
-  z.strictObject({ kind: z.literal("portal"), client: z.uuid() }),
+  z.strictObject({ kind: z.literal("portal"), client: z.uuid(), progress: z.boolean().optional() }),
   z.strictObject({ kind: z.literal("extension") }),
   z.strictObject({
     kind: z.literal("mcp"),
@@ -25,7 +30,14 @@ async function authorize(q: Query, owner: string, raw: unknown, config: Config) 
   const grant = grantSchema.parse(raw);
   const { kind } = grant;
   const label = grant.kind === "mcp" ? grant.client_id : grant.kind === "portal" ? grant.client : "Passo Hours";
-  const permissions = grant.kind === "mcp" ? grant.tools : kind === "extension" ? extensionTools : [];
+  const permissions =
+    grant.kind === "mcp"
+      ? grant.tools
+      : grant.kind === "extension"
+        ? extensionTools
+        : grant.progress
+          ? [progressScope]
+          : [];
   if (grant.kind === "mcp") {
     requireValid(
       Object.hasOwn(config.clients, label) && config.clients[label] === grant.redirect_uri,
@@ -104,20 +116,40 @@ export async function api(req: Request, db: Database, config: Config): Promise<R
   try {
     if (path === "/token") return await exchange(req, db, config);
     const member = path === "/api/member";
-    const owner = member ? await config.user(token) : null;
-    if (member ? !owner : !token) return unauthorized();
+    const account = member ? await config.user(token) : null;
+    if (member ? !account : !token) return unauthorized();
     const body = (await req.json()) as Record<string, unknown>;
     requireValid(body && typeof body === "object", "Invalid request.");
     rpcId = body.id;
-    if (owner) {
+    if (account) {
+      const { id: owner, email } = account;
       return await db(async (q) => {
-        const w = await load(q, owner, true);
+        if (body.action === "delete_account") {
+          // Shared local mode has neither an authenticated user nor an email.
+          requireValid(token && email, "Only signed-in accounts can be deleted.");
+          const confirmation = deleteAccountInput.parse(body.input);
+          requireValid(confirmation.email === email, "Enter the signed-in email address.");
+          await deleteAccount(q, owner, email);
+          return Response.json({ deleted: true });
+        }
+        const w = await load(q, owner, async () => (await config.user(token))?.id === owner);
         if (body.action === "grant") {
           const grant = grantSchema.parse(body.input);
           if (grant.kind === "portal") find(w.clients, grant.client);
           return Response.json(await authorize(q, owner, grant, config));
         }
-        if (body.action === "revoke")
+        if (body.action === "approve_extension") {
+          const { challenge } = z.strictObject({ challenge: z.string().regex(challengePattern) }).parse(body.input);
+          // A web approval alone is not an access token. Only the initiating
+          // popup can claim it by presenting the matching device secret.
+          const [created] = await q(
+            `insert into hours.grants(owner,kind,audience,label,tools,digest,device_digest,expires)
+             values($1,'extension',$2,'Passo Hours',$3,$4,$5,now()+interval '5 minutes')
+             on conflict (device_digest) do nothing returning id`,
+            [owner, origin, [...extensionTools, extensionHistory], await digest(random()), challenge]
+          );
+          requireValid(created, "Already approved. Reopen the extension to connect.");
+        } else if (body.action === "revoke")
           await q("delete from hours.grants where owner=$1 and id=$2", [owner, z.uuid().parse(body.input)]);
         else if (body.action)
           await execute(q, owner, "web", w, z.string().parse(body.action), body.input, body.operation);
@@ -129,7 +161,7 @@ export async function api(req: Request, db: Database, config: Config): Promise<R
           "select action,application,created from hours.operations where owner=$1 order by created desc limit 20",
           [owner]
         );
-        return Response.json({ ...w, grants, activity });
+        return Response.json({ ...w, grants, activity, accountId: owner, accountEmail: email });
       });
     }
     const kind =
@@ -137,6 +169,23 @@ export async function api(req: Request, db: Database, config: Config): Promise<R
     if (!kind) return new Response(null, { status: 404 });
     const hash = await digest(token);
     return await db(async (q) => {
+      if (kind === "extension" && body.action === "renew_extension") {
+        const access = random();
+        // Unclaimed approvals expire in five minutes. First use establishes a
+        // fixed 30-day connection; renewing its hourly token never extends it.
+        const [grant] = await q(
+          `update hours.grants set digest=$1, access_expires=now()+interval '1 hour',
+             expires=case when access_expires is null then now()+interval '30 days' else expires end,
+             last_used=now()
+           where device_digest=$2 and kind='extension' and audience=$3 and expires>now() returning id`,
+          [await digest(access), hash, origin]
+        );
+        return grant ? Response.json({ token: access }) : unauthorized();
+      }
+      if (kind === "extension" && body.action === "disconnect_extension") {
+        await q("delete from hours.grants where device_digest=$1 and kind='extension' and audience=$2", [hash, origin]);
+        return Response.json({ disconnected: true });
+      }
       const [row] = await q(
         "select owner from hours.grants where digest=$1 and kind=$2 and audience=$3 and challenge is null",
         [hash, kind, origin]
@@ -145,48 +194,101 @@ export async function api(req: Request, db: Database, config: Config): Promise<R
       const owner = String(row.owner);
       const w = await load(q, owner);
       const [grant] = await q(
-        "update hours.grants set last_used=now() where digest=$1 and expires>now() returning id,label,tools",
+        `update hours.grants set last_used=now() where digest=$1 and expires>now()
+          and (device_digest is null or access_expires>now()) returning id,label,tools`,
         [hash]
       );
       if (!grant) return unauthorized();
-      if (kind === "portal") {
-        const invoices = w.invoices
-          .filter((i) => i.number && i.client === grant.label)
-          .map((i) => ({ ...i, receipts: i.receipts.map(({ date, amount }) => ({ date, amount })) }));
-        return Response.json({ issuer: w.issuer.name, client: grant.label, invoices });
-      }
       const allowed = grant.tools as string[];
+      if (kind === "portal") {
+        // Both the client and any shared work are fixed by the owner's grant,
+        // not by a request from the holder of the link.
+        return Response.json(
+          portalData(w, String(grant.label), Math.floor(Date.now() / 1000), allowed.includes(progressScope)),
+          { headers: { "Cache-Control": "no-store" } }
+        );
+      }
       const run = (name: string, input: unknown, operation: unknown) => {
         requireValid(allowed.includes(name), "Tool not permitted.");
         return execute(q, owner, String(grant.id), w, name, input, operation);
       };
       if (kind === "mcp") return handleMcp(body, w, allowed, run);
-      if (body.action) await run(z.string().parse(body.action), body.input, body.operation);
-      const recent = w.entries
-        .filter((e) => e.end)
-        .sort((a, b) => b.start - a.start)
-        .slice(0, 20);
-      const entries = [...w.entries.filter((e) => !e.end), ...recent].map(
-        ({ id, start, end, revision, memo, project, rate, billable }) => ({
-          id,
-          start,
-          end,
-          revision,
-          memo,
-          project,
-          rate,
-          billable
-        })
-      );
+      const at = Math.floor(Date.now() / 1000);
+      const history =
+        body.history === undefined
+          ? undefined
+          : z
+              .strictObject({
+                from: z.int().min(0).max(253402300799),
+                until: z.int().min(0).max(253402300799)
+              })
+              .parse(body.history);
+      if (history)
+        requireValid(
+          history.until > history.from &&
+            history.until - history.from <= 8 * 86_400 &&
+            history.until <= at + 2 * 86_400,
+          "Choose a valid history range of up to eight days."
+        );
+      const canReadEarlier = allowed.includes(extensionHistory);
+      if (history && !canReadEarlier)
+        requireValid(history.from >= at - 8 * 86_400, "Reconnect the extension to browse earlier history.");
+      let monday: number | undefined;
+      if (body.zone !== undefined) {
+        const zone = z.string().min(1).max(100).parse(body.zone);
+        try {
+          if (history) new Intl.DateTimeFormat("en", { timeZone: zone });
+          else monday = recentWeeks(at, zone).boundaries.at(-2);
+        } catch {
+          throw new Invalid("Choose a valid device time zone.");
+        }
+      }
+      if (body.action) {
+        const action = z.string().parse(body.action);
+        requireValid(extensionTools.includes(action), "Tool not permitted.");
+        await run(action, body.input, body.operation);
+      }
+      // Older popups retain their original recent-session response. New
+      // popups request bounded date windows, including crossing sessions.
+      const stopped = w.entries
+        .filter(
+          (e) =>
+            e.end !== null &&
+            (history ? e.end > history.from && e.start < history.until : monday === undefined || e.end > monday)
+        )
+        .sort((a, b) => b.start - a.start);
+      const entries = [
+        ...w.entries.filter((e) => !e.end),
+        ...(!history && monday === undefined ? stopped.slice(0, 20) : stopped)
+      ].map(({ id, start, end, revision, memo, project, rate, billable }) => ({
+        id,
+        start,
+        end,
+        revision,
+        memo,
+        project,
+        rate,
+        billable
+      }));
+      const clients = new Map(w.clients.map((c) => [c.id, c.name]));
       return Response.json({
-        projects: w.projects.map(({ id, name, color, rates }) => ({
+        workspace: w.profile?.name || w.issuer.name || "My workspace",
+        projects: w.projects.map(({ id, name, color, rates, billableByDefault, client }) => ({
           id,
           name,
           color,
+          clientName: client ? clients.get(client) : undefined,
+          billableByDefault,
           rates: rates.map(({ id, name }) => ({ id, name }))
         })),
         entries,
-        theme: w.theme
+        ...(history && {
+          history: {
+            ...history,
+            hasEarlier: canReadEarlier && w.entries.some((entry) => entry.start < history.from),
+            canReadEarlier
+          }
+        })
       });
     });
   } catch (e) {

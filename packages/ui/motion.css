@@ -1,0 +1,46 @@
+:root {
+  --motion-feedback: 110ms;
+  --motion-ease: ease-out;
+}
+
+/* Interpolate a hover percentage, not theme colors: ink and surface must switch together. */
+@property --ui-hover {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 0%;
+}
+
+:where(
+  :is(.composer, .extension, .shell nav, .work-entries, .ui-tabs, .ui-actions) button:not(.select-trigger),
+  :is(.composer, .ui-actions) input:not([type="checkbox"])
+) {
+  /* Removing the duration alone doesn't cancel an in-flight transition if its target is unchanged. */
+  transition-property: none;
+
+  @media screen and (hover: hover) and (pointer: fine) and (forced-colors: none) {
+    &:enabled:not([aria-disabled="true"], [aria-pressed="true"]) {
+      &:hover {
+        --ui-hover: 100%;
+      }
+      &:is(button):not(.primary, .ui-tabs button, [aria-current="page"]) {
+        background-color: color-mix(in srgb, var(--soft) var(--ui-hover, 0%), var(--feedback-bg, var(--card)));
+      }
+      &:is(.ui-tabs button) {
+        color: color-mix(in srgb, var(--ink) var(--ui-hover, 0%), var(--muted));
+      }
+      &:is(input) {
+        border-color: color-mix(in srgb, var(--muted) var(--ui-hover, 0%), var(--control-edge));
+      }
+
+      @media (prefers-reduced-motion: no-preference) {
+        &:not(:active, :focus-visible) {
+          transition: --ui-hover var(--motion-feedback) var(--motion-ease);
+
+          &.primary {
+            transition-property: filter;
+          }
+        }
+      }
+    }
+  }
+}

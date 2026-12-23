@@ -1,0 +1,181 @@
+.portal-preview,
+.portal-overview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  overflow-wrap: anywhere;
+}
+.portal-overview {
+  container: client-portal / inline-size;
+  font-size: 13px;
+}
+.portal-preview .portal {
+  min-height: 0;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  overflow: hidden;
+}
+.portal-preview :is(.portal-overview, .portal-document) {
+  padding: clamp(10px, 2vw, 24px);
+}
+.portal-share p,
+.portal-share label {
+  font-size: 13px;
+}
+.portal-share label.row {
+  justify-content: start;
+  gap: 9px;
+}
+.portal-back {
+  justify-self: start;
+  align-self: flex-start;
+  padding-inline: 4px;
+  background: transparent;
+  border: 0;
+}
+.portal main {
+  padding: 0 clamp(12px, 3vw, 34px) 32px;
+  max-width: 1020px;
+  gap: 18px;
+}
+.portal-brand {
+  padding-block: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.portal-brand strong {
+  font-size: 19px;
+  letter-spacing: -0.04em;
+  margin-inline-end: auto;
+}
+.portal-brand > span {
+  color: var(--muted);
+  font-size: 13px;
+}
+.portal-preview .portal-brand {
+  padding: 16px 22px;
+  background: var(--panel-alt);
+}
+.portal-hero {
+  background: light-dark(#eee8df, #1b1917);
+  padding: 23px 26px;
+  border-radius: 18px;
+  font-weight: 500;
+}
+.portal .portal-hero h1 {
+  font-size: clamp(26px, 4.6cqi, 37px);
+  margin-block: 6px;
+  font-weight: 620;
+  letter-spacing: -0.04em;
+}
+.portal-hero button {
+  border-radius: 24px;
+  padding: 12px 19px;
+  font-weight: 650;
+  font-size: 14px;
+}
+.portal-progress {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) minmax(230px, 1fr);
+  gap: 14px;
+}
+.portal-overview .card {
+  padding: 17px 20px;
+  min-width: 0;
+}
+.portal-overview h2 {
+  font-size: 16px;
+}
+.portal-overview .ui-select {
+  max-width: min(100%, 202px);
+}
+.portal-overview .select-trigger {
+  min-height: 32px;
+  padding: 5px 9px;
+}
+.portal-overview .project-plot {
+  height: 105px;
+}
+.portal-overview .project-chart {
+  margin-block: 20px 26px;
+  grid-template-columns: max-content minmax(0, 1fr);
+}
+.portal-estimates {
+  max-height: 295px;
+  overflow: auto;
+}
+.portal-estimates small {
+  margin-top: 3px;
+}
+.portal-estimate {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+  margin-top: 13px;
+  display: grid;
+  gap: 7px;
+}
+.portal-instructions {
+  white-space: pre-line;
+}
+.portal-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  border-top: 1px solid var(--line);
+  padding-block: 10px;
+}
+.portal-row > div {
+  min-width: 0;
+  flex: 1 1 155px;
+}
+.portal-row .portal-number {
+  padding: 0;
+  text-align: left;
+  border: 0;
+  color: var(--ink);
+  background: transparent;
+  overflow-wrap: anywhere;
+}
+.portal-row .portal-number:hover {
+  text-decoration: underline;
+}
+.portal-row > button {
+  min-width: 82px;
+  padding: 6px 9px;
+}
+.portal-overview p {
+  margin-block: 14px;
+  text-align: center;
+}
+@container client-portal (width < 640px) {
+  .portal-progress {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .portal-hero,
+  .portal-overview .card {
+    padding: 14px;
+  }
+  .portal-row {
+    gap: 8px;
+    justify-content: space-between;
+  }
+}
+@container client-portal (width < 410px) {
+  .portal-row > div {
+    flex-basis: 100%;
+  }
+  .portal-overview .project-date {
+    white-space: normal;
+    font-size: 10px;
+    width: 100%;
+  }
+  .portal-overview .project-chart {
+    margin-bottom: 36px;
+  }
+}
+@media (pointer: coarse) {
+  .portal-overview button,
+  .portal-back {
+    min-height: 44px;
+  }
+}

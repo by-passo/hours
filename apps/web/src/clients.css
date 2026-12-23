@@ -1,0 +1,278 @@
+.clients {
+  --client-control-size: 32px;
+  container: clients / inline-size;
+  gap: 16px;
+}
+.clients :is(h1, h2, h3, .ui-heading p) {
+  line-height: 1.35;
+}
+.clients .ui-heading h1 {
+  font-weight: 675;
+}
+.clients .ui-heading {
+  flex-wrap: nowrap;
+}
+.clients .ui-heading .ui-actions {
+  flex: none;
+  width: auto;
+}
+.clients :is(.ui-heading, .client-card, .client-buttons) button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: var(--client-control-size);
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 550;
+}
+.clients :is(.ui-heading, .client-buttons) button.primary {
+  min-height: max(37px, var(--client-control-size));
+  padding: 9px 15px;
+  font-weight: 650;
+}
+.clients .ui-heading button.primary,
+.client-editor .client-buttons button {
+  font-size: 13px;
+}
+.clients .client-buttons button:not(.primary) {
+  color: var(--ink);
+  border: 1px solid var(--control-edge);
+}
+.client-grid {
+  display: grid;
+  gap: 16px;
+}
+@media (width >= 735px) {
+  @container clients (width >= 638px) {
+    .client-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+}
+.client-card {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  padding: 19px;
+  box-shadow: none;
+}
+.client-identity,
+.client-buttons {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.client-identity b {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 13px;
+  background: #eadfd0;
+  color: #26190e;
+}
+.client-card:nth-child(even) .client-identity b {
+  background: #dcece5;
+}
+.client-identity h2 {
+  font-size: 16px;
+  font-weight: 650;
+}
+.clients .client-identity .client-edit {
+  flex: none;
+  margin-left: auto;
+  width: var(--client-control-size);
+  padding: 4px;
+  color: var(--muted);
+}
+.client-balances {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 13px;
+  border-radius: 11px;
+  background: var(--bg);
+  color: var(--muted);
+  font-size: 12px;
+}
+.client-balances dd {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.6px;
+  color: var(--ink);
+}
+.client-contact {
+  display: grid;
+  justify-items: start;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.client-contact strong {
+  color: var(--ink);
+  font-size: 13px;
+}
+.client-address {
+  white-space: pre-line;
+}
+.client-contact button {
+  color: light-dark(#7d3d03, #ffd18e);
+  background: light-dark(#fff1d9, #3b2a15);
+}
+.client-contact button:hover {
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+.client-projects h3 {
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: -0.2px;
+}
+.clients .client-projects button {
+  font-weight: 500;
+  color: var(--muted);
+}
+.clients .client-card .client-project {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  padding: 8px 1px;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  text-align: left;
+  color: var(--ink);
+}
+.client-project > span:last-child {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: none;
+}
+.client-buttons {
+  flex-wrap: wrap;
+}
+.client-card .client-buttons {
+  justify-content: space-between;
+  margin-top: auto;
+}
+.client-editor {
+  padding: 18px;
+  border-radius: 13px;
+}
+.client-editor h2 {
+  font-size: 18px;
+  font-weight: 650;
+}
+.client-editor fieldset {
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  border: none;
+}
+.client-fields,
+.client-address-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(225px, 100%), 1fr));
+  align-items: start;
+  gap: 12px;
+}
+.client-language {
+  display: grid;
+  gap: 8px;
+}
+.client-due,
+.client-address-fields,
+.postal-field,
+.legacy-address {
+  display: grid;
+  gap: 9px;
+  min-width: 0;
+}
+.client-editor .client-address-fields {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+.client-address-fields legend {
+  padding: 0 6px 0 0;
+  font-weight: 625;
+}
+.client-address-grid {
+  align-items: start;
+}
+.client-address-grid[hidden],
+.postal-field[hidden],
+.legacy-address[hidden] {
+  display: none;
+}
+.client-country,
+.client-address-grid label {
+  min-width: 0;
+}
+.legacy-address button {
+  justify-self: start;
+}
+.legacy-address p {
+  white-space: pre-line;
+}
+.client-editor label:not(.row) {
+  color: var(--muted);
+  font-size: 12px;
+}
+.client-editor
+  :is(.client-fields, .client-address-fields)
+  :is(input:not([type="checkbox"]), textarea, .picker-trigger, .select-trigger) {
+  min-height: 44px;
+  font-size: 13px;
+}
+.postal-field .postal-lookup-toggle {
+  justify-content: flex-start;
+  flex-wrap: nowrap;
+  gap: 8px;
+  color: var(--ink);
+  font-size: 12px;
+}
+.client-editor textarea {
+  min-width: 0;
+  padding: 9px 12px;
+  background: var(--card);
+  border: 1px solid var(--control-edge);
+  border-radius: 9px;
+  resize: vertical;
+}
+.client-fields input:read-only {
+  background: var(--bg);
+  color: var(--muted);
+}
+.client-methods {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 15px;
+}
+.client-methods legend {
+  margin-bottom: 8px;
+  padding: 0;
+  font-weight: 625;
+}
+.client-methods label.row {
+  min-height: var(--client-control-size);
+  color: var(--ink);
+  font-size: 12px;
+}
+.client-methods label:has(:disabled) {
+  color: var(--muted);
+}
+@media (pointer: coarse) {
+  .clients {
+    --client-control-size: 44px;
+  }
+  .client-editor :is(.client-fields, .client-address-fields) :is(input, textarea) {
+    font-size: 16px;
+  }
+}

@@ -1,10 +1,11 @@
+import { spawn } from "node:child_process";
 import { createServer } from "node:net";
 import { once } from "node:events";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { test, expect, vi } from "vite-plus/test";
-import { Apps, appReady, checkPort } from "./apps.ts";
+import { Apps, appReady, checkPort, replaceDevelopment, sessionTitle } from "./apps.ts";
 import { localWorkspace } from "../../../../packages/contracts/local.ts";
 
 test("only the selected server's ready message counts; WXT should finish its first build", () => {
@@ -26,6 +27,90 @@ test("a port conflict is reported without disturbing the listener", async () => 
     server.close();
   }
 });
+
+test.runIf(process.platform === "linux")("replacement reclaims both app groups in just this checkout", async () => {
+  const root = await mkdtemp(join(tmpdir(), "hours-replace-"));
+  const other = await mkdtemp(join(tmpdir(), "hours-other-"));
+  const sessions: Apps[] = [];
+  const ports: URL[] = [];
+  const signal = new AbortController().signal;
+  try {
+    for (const dir of [root, other]) {
+      const session = new Apps({
+        root: dir,
+        signal,
+        fail: vi.fn(),
+        write(line) {
+          const match = line.match(/listener:(\d+)/);
+          if (match) ports.push(new URL(`http://127.0.0.1:${match[1]}`));
+        }
+      });
+      sessions.push(session);
+      for (const app of ["web", "extension"] as const) {
+        const modules = join(dir, app === "web" ? "" : "apps/extension", "node_modules");
+        const bin = app === "web" ? "vp" : "wxt";
+        const script = app === "web" ? "vite-plus/bin/vp" : "wxt/bin/wxt.mjs";
+        const ready = app === "web" ? `Local: ${localWorkspace.href}` : "Built extension in 1 ms";
+        await mkdir(join(modules, ".bin"), { recursive: true });
+        await mkdir(join(modules, script, ".."), { recursive: true });
+        await writeFile(join(modules, ".bin", bin), `#!/bin/sh\nexec node "${modules}/${script}" "$@"`, {
+          mode: 0o755
+        });
+        await writeFile(
+          join(modules, script),
+          `
+          import { spawn } from "node:child_process";
+          spawn(process.execPath, ["-e", \`
+            const socket = require("node:net").createServer();
+            process.once("SIGTERM", () => setTimeout(() => socket.close(), 150));
+            socket.listen(0, "127.0.0.1", () => {
+              console.log("listener:" + socket.address().port);
+              console.log("${ready}");
+            });
+          \`], { stdio: "inherit" });`
+        );
+        await session.start([app]);
+      }
+    }
+    expect(ports).toHaveLength(4);
+    await replaceDevelopment(root, signal, vi.fn());
+    await checkPort("web", ports[0]);
+    await checkPort("extension", ports[1]);
+    await expect(checkPort("web", ports[2])).rejects.toThrow("in use");
+    await expect(checkPort("extension", ports[3])).rejects.toThrow("in use");
+  } finally {
+    await Promise.all(sessions.map((s) => s.stop()));
+    await Promise.all([root, other].map((dir) => rm(dir, { recursive: true, force: true })));
+  }
+});
+
+test.runIf(process.platform === "linux")(
+  "replacement requests clean shutdown even before the app ports are bound",
+  async () => {
+    const root = await mkdtemp(join(tmpdir(), "hours-launch-"));
+    const child = spawn(
+      process.execPath,
+      [
+        "-e",
+        `
+    process.title = ${JSON.stringify(sessionTitle)};
+    const timer = setInterval(() => {}, 60000);
+    process.once("SIGUSR2", () => clearInterval(timer));
+    console.log("ready");`
+      ],
+      { cwd: root }
+    );
+    const exit = once(child, "exit");
+    try {
+      await once(child.stdout, "data");
+      await replaceDevelopment(root, new AbortController().signal, vi.fn());
+      expect(await exit).toEqual([0, null]);
+    } finally {
+      if (child.exitCode === null && child.signalCode === null) child.kill();
+      await rm(root, { recursive: true, force: true });
+    }
+  }
+);
 
 test("a failed launch cancels the session instead of waiting for the readiness timeout", async () => {
   const controller = new AbortController();

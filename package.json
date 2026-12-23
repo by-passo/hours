@@ -18,8 +18,11 @@
     "deploy": "node deploy/cloudflare.ts"
   },
   "dependencies": {
+    "@fontsource-variable/bricolage-grotesque": "5.3.2",
+    "@phosphor-icons/core": "2.1.1",
     "@qwik.dev/core": "2.0.0-rc.6",
     "@supabase/supabase-js": "^2.90.0",
+    "@vvo/tzdb": "6.212.0",
     "postgres": "^3.4.8",
     "zod": "^4.3.0"
   },

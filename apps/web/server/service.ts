@@ -1,57 +1,291 @@
 import { z } from "zod";
 import type postgres from "postgres";
-import { empty, find, requireValid, schemas, type Command, type Workspace } from "../../../packages/contracts/index.ts";
+import {
+  deletionBlock,
+  empty,
+  find,
+  Invalid,
+  isNewWorkspace,
+  requireValid,
+  schemas,
+  type Client,
+  type Command,
+  type Currency,
+  type Project,
+  type Workspace
+} from "../../../packages/contracts/index.ts";
 import { billing, invoicePrefix } from "../../../packages/billing/index.ts";
+import { standardName } from "../../../packages/billing/rates.ts";
 import { track } from "../../../packages/tracking/index.ts";
+import { confirmUnbilled, importClockify } from "../../../packages/import/archive.ts";
+import { digest } from "../../../packages/contracts/digest.ts";
+import { formatBillingAddress } from "../../../packages/contracts/address.ts";
 
 export type Row = Record<string, unknown>;
 export type Query = (sql: string, args?: postgres.JSONValue[]) => Promise<Row[]>;
 export type Database = <T>(fn: (query: Query) => Promise<T>) => Promise<T>;
-export async function digest(text: string) {
-  const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
-  return btoa(String.fromCharCode(...new Uint8Array(bytes)))
-    .replaceAll("+", "-")
-    .replaceAll("/", "_")
-    .replaceAll("=", "");
-}
-export async function load(query: Query, owner: string, create = false) {
-  if (create) await query("insert into hours.workspaces values($1,$2) on conflict do nothing", [owner, empty()]);
+export async function load(query: Query, owner: string, verifyCreation?: () => Promise<boolean>) {
+  if (verifyCreation) {
+    const [created] = await query("insert into hours.workspaces values($1,$2) on conflict do nothing returning owner", [
+      owner,
+      empty()
+    ]);
+    // An already-authenticated request can be waiting behind account deletion.
+    // Roll back a fresh insert if its identity disappeared while it waited.
+    if (created) requireValid(await verifyCreation(), "Account unavailable. Sign in again.");
+  }
   const [row] = await query("select data from hours.workspaces where owner=$1 for update", [owner]);
   requireValid(row, "Workspace unavailable.");
-  return row.data as Workspace;
+  const workspace = row.data as Workspace;
+  // Earlier imports generated source-branded names containing a private price.
+  // Normalize on read as well as on new imports, without changing rate IDs.
+  if (workspace.clockify) {
+    for (const project of workspace.projects) {
+      for (const rate of project.rates) {
+        if (/^Clockify · [A-Z]{3} \d+\.\d{2}$/.test(rate.name)) rate.name = standardName(project.rates);
+      }
+    }
+  }
+  return workspace;
 }
+
+// Auth and the pilot's one private workspace share a Postgres database.
+// Hold the same owner lock as other writes and delete in a single transaction.
+export async function deleteAccount(query: Query, owner: string, email: string) {
+  const workspace = await load(query, owner);
+  const reason = deletionBlock(workspace);
+  requireValid(!reason, reason);
+  await query("delete from hours.grants where owner=$1", [owner]);
+  await query("delete from hours.operations where owner=$1", [owner]);
+  await query("delete from hours.workspaces where owner=$1", [owner]);
+  try {
+    const [deleted] = await query("delete from auth.users where id=$1 and email=$2 returning id", [owner, email]);
+    requireValid(deleted, "Account changed. Sign in again.");
+  } catch (error) {
+    if (error instanceof Invalid) throw error;
+    // A restricted database role or a dependent Auth record can reject this
+    // deletion. Propagate the failure out of the transaction, not the SQL.
+    throw new Invalid("This installation couldn’t delete your login. No changes were saved.");
+  }
+}
+function checkedZone(zone: string) {
+  // Browsers and the Worker may use different versions of IANA's alias list.
+  requireValid(/^[A-Za-z]/.test(zone), "Unknown time zone.");
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: zone });
+  } catch {
+    requireValid(false, "Unknown time zone.");
+  }
+  return zone;
+}
+
+function checkClientName(w: Workspace, name: string, current?: Client) {
+  if (name === current?.name) return;
+  requireValid(
+    !w.clients.some((c) => c !== current && c.name.toLowerCase() === name.toLowerCase()),
+    "A client with this name already exists. Select that client or choose a different name."
+  );
+}
+
+function checkProjectName(w: Workspace, client: string | null, name: string, current?: Project) {
+  if (name === current?.name) return;
+  requireValid(
+    !w.projects.some((p) => p !== current && p.client === client && p.name.toLowerCase() === name.toLowerCase()),
+    "A project with this name already exists. Select that project or choose a different name."
+  );
+}
+
+function createClient(w: Workspace, input: Omit<Client, "id" | "revision">) {
+  checkClientName(w, input.name);
+  const address = input.billingAddress ? formatBillingAddress(input.billingAddress, input.country) : input.address;
+  requireValid(address.length <= 500, "The billing address must be 500 characters or fewer.");
+  const client = { ...input, address, id: crypto.randomUUID(), revision: 1 };
+  w.clients.push(client);
+  return client;
+}
+
+// Edit setup can rename a client and establish its first currency in one write.
+function setClientIdentity(client: Client, name: string, currency?: Currency) {
+  const next = currency ?? client.currency;
+  requireValid(!client.currency || client.currency === next, "The client already has a different currency.");
+  if (client.name === name && client.currency === next) return;
+  client.name = name;
+  client.currency = next;
+  client.revision = (client.revision ?? 0) + 1;
+}
+
+function setRateCurrency(w: Workspace, id: string | null, currency?: Currency) {
+  requireValid(id, "Personal projects can’t have billing rates.");
+  const client = find(w.clients, id);
+  requireValid(client.currency || currency, "Choose a currency for the first rate.");
+  setClientIdentity(client, client.name, currency);
+}
+
+function checkProject(w: Workspace, project: Project, current?: Project) {
+  const { client, name, cycle, cycleAnchor, cost, billableByDefault, rates } = project;
+  checkProjectName(w, client, name, current);
+  requireValid(client || cycle === "off", "Personal projects can’t have a billing cycle.");
+  requireValid(cycle !== "fortnightly" || cycleAnchor, "Choose a date for the fortnightly cycle.");
+  requireValid(cost === undefined || (client && find(w.clients, client).currency), "A cost needs a client currency.");
+  requireValid(!billableByDefault || (client && rates.length), "Billable time needs a client and an hourly rate.");
+}
+
+function createProject(w: Workspace, { price, currency, ...fields }: z.infer<typeof schemas.create_project>) {
+  if (price) setRateCurrency(w, fields.client, currency);
+  else {
+    requireValid(!currency, "Only set a currency with a rate.");
+    if (fields.client) find(w.clients, fields.client);
+  }
+  const project: Project = {
+    ...fields,
+    id: crypto.randomUUID(),
+    revision: 1,
+    // Weekly means Monday. Default here, not in the schema: older replay digests omit cycle.
+    cycle: fields.cycle ?? (price ? "weekly" : "off"),
+    billableByDefault: !!price,
+    rates: price ? [{ id: crypto.randomUUID(), name: "Standard", price }] : []
+  };
+  checkProject(w, project);
+  w.projects.push(project);
+  return project;
+}
+
+function setupChanged(w: Workspace) {
+  w.setupRevision = (w.setupRevision ?? 0) + 1;
+}
+
+function setTheme(w: Workspace, { mode, revision }: Workspace["theme"]) {
+  requireValid(w.theme.revision === revision);
+  return (w.theme = { mode, revision: revision + 1 });
+}
+
+function setDefaultRate(rates: Project["rates"], price: number) {
+  // Both timers use the first rate. Move or add a choice; never edit a
+  // price referenced by an existing session, draft or running timer.
+  const index = rates.findIndex((rate) => rate.price === price);
+  if (index === 0) return;
+  if (index > 0) {
+    rates.unshift(...rates.splice(index, 1));
+    return;
+  }
+  rates.unshift({ id: crypto.randomUUID(), name: standardName(rates), price });
+}
+
+type SetupFields = Omit<z.infer<typeof schemas.upsert_setup>, "revision" | "theme">;
+function saveSetup(
+  w: Workspace,
+  { name, zone, client, project, clientId, projectId, currency, price, context }: SetupFields
+) {
+  requireValid(!projectId || project, "Enter a project name.");
+  requireValid(!clientId || client, "Enter a client name.");
+  requireValid(!client || project, "Enter a project name for this client.");
+  requireValid(!price || client, "A rate requires a client.");
+  requireValid(!!price === !!currency, "Choose both the currency and hourly rate.");
+  const target = projectId ? find(w.projects, projectId) : undefined;
+  const customer = clientId ? find(w.clients, clientId) : undefined;
+  // Never guess identity by name, or move historical work to another client.
+  if (target)
+    requireValid(
+      target.client === (clientId ?? null) && !!client === !!clientId,
+      "The client of an existing project can’t be changed."
+    );
+  w.issuer.zone = checkedZone(zone);
+  // Old clients omit context; they must not erase answers saved by newer ones.
+  w.profile = {
+    ...w.profile,
+    name,
+    currency: w.profile?.currency ?? currency,
+    ...(context !== undefined && { context })
+  };
+  if (!project) return w.profile;
+  if (customer && client) {
+    checkClientName(w, client, customer);
+    setClientIdentity(customer, client, currency);
+  }
+  const projectClient =
+    customer?.id ?? (client ? createClient(w, { name: client, currency: currency ?? null, address: "" }).id : null);
+  if (!target)
+    return createProject(w, { name: project, price, currency, client: projectClient, color: "#ffd2a7", budget: null });
+  checkProjectName(w, projectClient, project, target);
+  target.name = project;
+  target.billableByDefault = !!price;
+  if (price) setDefaultRate(target.rates, price);
+  target.revision = (target.revision ?? 0) + 1;
+  return target;
+}
+
 function apply(w: Workspace, c: Command, now: number) {
   switch (c.action) {
+    case "start_workspace":
+      // A stale first visit must never become an edit.
+      requireValid(isNewWorkspace(w), "Setup already finished. Refresh to see your workspace.");
+      return saveSetup(w, c.input);
+    case "upsert_setup": {
+      requireValid(
+        !isNewWorkspace(w) && (w.setupRevision ?? 0) === c.input.revision,
+        "Setup changed. Cancel and reopen Edit setup to review the latest values."
+      );
+      if (c.input.theme) setTheme(w, c.input.theme);
+      const result = saveSetup(w, c.input);
+      setupChanged(w);
+      return result;
+    }
+    case "import_clockify":
+      return importClockify(w, c.input, now);
+    case "confirm_unbilled":
+      return confirmUnbilled(w, c.input);
     case "set_theme":
-      requireValid(w.theme.revision === c.input.revision);
-      return (w.theme = { mode: c.input.mode, revision: w.theme.revision + 1 });
+      return setTheme(w, c.input);
     case "set_issuer": {
       const { name, zone, prefix } = c.input;
-      requireValid(Intl.supportedValuesOf("timeZone").includes(zone) || zone === "UTC", "Unknown timezone.");
-      return (w.issuer = { name, zone, prefix: prefix ?? invoicePrefix(name, w.issuer) });
+      if (zone !== w.issuer.zone) setupChanged(w);
+      return (w.issuer = { name, zone: checkedZone(zone), prefix: prefix ?? invoicePrefix(name, w.issuer) });
     }
-    case "create_client": {
-      const client = { ...c.input, id: crypto.randomUUID() };
-      w.clients.push(client);
+    case "create_client":
+      return createClient(w, c.input);
+    case "update_client": {
+      const current = find(w.clients, c.input.id, c.input.revision);
+      requireValid(current.currency === c.input.currency, "A client’s currency can’t be changed here.");
+      checkClientName(w, c.input.name, current);
+      // Replace the profile so omitting an optional field removes its old value.
+      const address = c.input.billingAddress
+        ? formatBillingAddress(c.input.billingAddress, c.input.country)
+        : c.input.address;
+      requireValid(address.length <= 500, "The billing address must be 500 characters or fewer.");
+      const client = { ...c.input, address, revision: c.input.revision + 1 };
+      w.clients[w.clients.indexOf(current)] = client;
+      setupChanged(w);
       return client;
     }
     case "create_project": {
-      const { price, ...fields } = c.input;
-      find(w.clients, fields.client);
+      // Creating a priced project can establish an existing client's currency.
+      const project = createProject(w, c.input);
+      setupChanged(w);
+      return project;
+    }
+    case "update_project": {
+      const current = find(w.projects, c.input.id, c.input.revision);
       const project = {
-        ...fields,
-        id: crypto.randomUUID(),
-        rates: [{ id: crypto.randomUUID(), name: "Standard", price }]
+        client: current.client,
+        rates: current.rates,
+        billableByDefault: current.billableByDefault,
+        ...c.input,
+        revision: c.input.revision + 1
       };
-      w.projects.push(project);
+      checkProject(w, project, current);
+      w.projects[w.projects.indexOf(current)] = project;
+      setupChanged(w);
       return project;
     }
     case "add_rate": {
-      const { project, ...fields } = c.input;
-      const rates = find(w.projects, project).rates;
-      requireValid(!rates.some((r) => r.name === fields.name), "Choose a unique rate name.");
+      const { project, currency, ...fields } = c.input;
+      const target = find(w.projects, project);
+      setRateCurrency(w, target.client, currency);
+      requireValid(!target.rates.some((r) => r.name === fields.name), "Choose a unique rate name.");
       const rate = { ...fields, id: crypto.randomUUID() };
-      rates.push(rate);
+      target.rates.push(rate);
+      target.revision = (target.revision ?? 0) + 1;
+      setupChanged(w);
       return rate;
     }
     case "save_invoice_draft":

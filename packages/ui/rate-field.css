@@ -1,0 +1,126 @@
+.rate-field {
+  min-width: 0;
+  display: grid;
+  gap: 5px;
+}
+.rate-field > label {
+  color: var(--ink);
+}
+.rate-input {
+  display: flex;
+  align-items: center;
+  border: 1px solid var(--control-edge);
+  border-radius: 10px;
+  background: var(--card);
+  gap: 12px;
+  padding: 4px;
+}
+.rate-input:has(input[name="price"]:focus) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.rate-field .rate-input input[name="price"] {
+  min-width: 0;
+  padding: 3px 0;
+  font-size: 16px;
+  font-weight: 560;
+  min-height: 34px;
+  border: 0;
+  outline: none;
+  background: transparent;
+}
+.rate-input .currency-field {
+  flex: none;
+}
+.rate-field .rate-input .picker-trigger,
+.rate-currency {
+  flex: none;
+  min-height: 34px;
+  width: auto;
+  background: var(--soft);
+  color: var(--accent);
+  font-weight: 620;
+  padding: 7px 11px;
+  border: 0;
+  font-size: 13px;
+  border-radius: 7px;
+}
+.rate-input .picker-trigger:focus-visible {
+  outline-offset: 1px;
+}
+.rate-input .picker-trigger:hover {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.rate-unit {
+  color: var(--muted);
+  white-space: nowrap;
+  padding-right: 10px;
+  font-size: 13px;
+}
+.currency-field .picker-option .picker-name {
+  flex: none;
+  width: 52px;
+  font-weight: 650;
+}
+.currency-field .picker-detail {
+  flex: 1;
+  white-space: normal;
+  font-size: 13px;
+}
+.currency-field,
+.zone-field {
+  min-width: 0;
+}
+label.billing-switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--ink);
+  min-height: 32px;
+  cursor: pointer;
+}
+.billing-switch input[type="checkbox"] {
+  appearance: none;
+  margin: 0;
+  padding: 3px;
+  border: 0;
+  height: 24px;
+  width: 42px;
+  background: var(--muted);
+  border-radius: 20px;
+  cursor: pointer;
+}
+.billing-switch input:checked {
+  background: var(--accent);
+}
+.billing-switch input::after {
+  content: "";
+  display: block;
+  background: var(--card);
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+}
+.billing-switch input:checked::after {
+  transform: translateX(18px);
+}
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  .billing-switch input::after {
+    transition: transform 180ms ease-out;
+  }
+}
+@media (pointer: coarse) {
+  label.billing-switch,
+  .rate-input,
+  .rate-field .rate-input .picker-trigger {
+    min-height: 44px;
+  }
+}
+@media (forced-colors: active) {
+  .billing-switch input[type="checkbox"] {
+    appearance: auto;
+  }
+  .billing-switch input::after {
+    display: none;
+  }
+}

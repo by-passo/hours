@@ -1,0 +1,409 @@
+@property --nav-current {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 0%;
+}
+@media screen {
+  .shell {
+    display: grid;
+    grid-template-columns: 244px minmax(0, 1fr);
+    min-height: 100dvh;
+  }
+}
+.shell > main {
+  padding: 23px;
+  max-width: none;
+  gap: 16px;
+  margin: 0;
+  min-width: 0;
+}
+.shell > main h1 {
+  font-size: 23px;
+  letter-spacing: -0.85px;
+}
+.sidebar {
+  --pad: 12px;
+  display: flex;
+  flex-direction: column;
+  position: sticky;
+  top: 0;
+  min-width: 0;
+  padding: 0 var(--pad);
+  height: 100dvh;
+  overflow: auto;
+  background: var(--panel-alt);
+  border-right: 1px solid var(--line);
+}
+.sidebar-heading,
+.workspace-owner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.sidebar-heading {
+  min-height: 68px;
+  padding-inline: 2px;
+  justify-content: space-between;
+}
+.sidebar .logo {
+  gap: 7px;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.16;
+  letter-spacing: -0.85px;
+  white-space: nowrap;
+}
+.sidebar .logo span {
+  width: 24px;
+  height: 24px;
+}
+.sidebar[data-folded="false"] .sidebar-fold .logo {
+  display: none;
+}
+.sidebar nav {
+  --feedback-bg: var(--panel-alt);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.sidebar nav small {
+  margin: 19px 11px 4px;
+  text-transform: uppercase;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+}
+.sidebar :where(.nav-link, .sidebar-fold, .workspace-owner button, .expand-timer) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 34px;
+  padding: 6px;
+  border: 0;
+  color: var(--muted);
+  background: var(--panel-alt);
+}
+.sidebar .nav-link {
+  width: 100%;
+  min-height: 39px;
+  justify-content: flex-start;
+  gap: 12px;
+  padding: 8px 12px;
+  font-size: 13px;
+  font-weight: 550;
+  border-radius: 8px;
+  /* Fade the emphasis, not the palette: switching themes must update ink and fill together. */
+  color: color-mix(in srgb, var(--accent) var(--ui-hover, 0%), var(--muted));
+  background: color-mix(in srgb, var(--soft) var(--ui-hover, 0%), var(--panel-alt));
+  box-shadow: inset 3px 0 0 color-mix(in srgb, var(--accent) var(--nav-current, 0%), transparent);
+}
+.sidebar :is(.sidebar-fold, .workspace-owner button, .expand-timer):hover {
+  color: var(--ink);
+  background: var(--soft);
+}
+.sidebar .nav-link:is(:hover, :focus-visible) {
+  --ui-hover: 55%;
+}
+.sidebar .nav-link[aria-current="page"] {
+  --ui-hover: 100%;
+  --nav-current: 100%;
+  font-weight: 650;
+}
+@media screen and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  .sidebar .nav-link.nav-link:enabled {
+    transition:
+      --ui-hover var(--motion-feedback) var(--motion-ease),
+      --nav-current 180ms var(--motion-ease),
+      font-weight 180ms var(--motion-ease);
+  }
+  .sidebar[data-folded="true"] .sidebar-fold > span {
+    transition: opacity var(--motion-feedback) var(--motion-ease);
+  }
+}
+@media (forced-colors: active) {
+  .sidebar .nav-link[aria-current="page"]:not(:focus-visible) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  .sidebar .logo span {
+    forced-color-adjust: none;
+    background: ButtonText;
+  }
+}
+.sidebar .expand-timer {
+  display: none;
+}
+.sidebar footer {
+  display: contents;
+}
+.sidebar-settings {
+  margin-top: auto;
+  padding: 20px 0;
+}
+.workspace-owner {
+  position: sticky;
+  z-index: 2;
+  bottom: 0;
+  flex: none;
+  margin-inline: calc(-1 * var(--pad));
+  border-top: 1px solid var(--line);
+  padding: 8px var(--pad);
+  background: var(--panel-alt);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.sidebar .workspace-owner::before {
+  content: "";
+  position: absolute;
+  inset: auto 0 100%;
+  height: 24px;
+  background: linear-gradient(to top, var(--panel-alt), transparent);
+  opacity: 0;
+  pointer-events: none;
+}
+.sidebar[data-more-below] .workspace-owner {
+  border-top-color: transparent;
+}
+.sidebar[data-more-below] .workspace-owner::before {
+  opacity: 1;
+}
+@media screen and (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  .sidebar .workspace-owner::before {
+    transition: opacity 150ms var(--motion-ease);
+  }
+}
+.workspace-owner .profile-link {
+  flex: 1;
+  gap: 8px;
+  text-align: start;
+  color: var(--ink);
+  font-weight: inherit;
+}
+.workspace-owner .profile-label {
+  min-width: 0;
+  flex: 1;
+}
+.profile-label strong {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.workspace-owner small {
+  font-size: 11px;
+}
+.workspace-owner .avatar {
+  background: var(--soft);
+  color: var(--accent);
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  border-radius: 50%;
+  font-size: 12px;
+  font-weight: 650;
+}
+.profile-link:is(:hover, :focus-visible) .avatar {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+@media screen and (735px <= width <= 942px) {
+  .shell {
+    grid-template-columns: 232px minmax(0, 1fr);
+  }
+  .sidebar {
+    --pad: 6px;
+  }
+  .shell > main {
+    padding: 18px 15px;
+  }
+}
+@media screen and (width >= 735px) {
+  .sidebar {
+    scrollbar-gutter: stable;
+  }
+  .shell:has(.sidebar[data-folded="true"]) {
+    grid-template-columns: 74px minmax(0, 1fr);
+  }
+  .sidebar[data-folded="true"] {
+    /* Leave room for the 44px Stop button beside a full-size scrollbar. */
+    --pad: 6px;
+    & .sidebar-heading {
+      justify-content: center;
+      padding: 0;
+      min-height: 60px;
+    }
+    & .sidebar-fold {
+      display: grid;
+      place-items: center;
+      width: 44px;
+      height: 44px;
+      & > span {
+        grid-area: 1 / 1;
+      }
+      & .logo {
+        opacity: calc(1 - var(--show-expand, 0));
+      }
+      & .ph {
+        opacity: var(--show-expand, 0);
+      }
+      &:focus-visible {
+        --show-expand: 1;
+      }
+      @media (hover: hover) {
+        &:hover {
+          --show-expand: 1;
+        }
+      }
+    }
+    & .nav-link {
+      justify-content: center;
+    }
+    & .sidebar-heading > .logo,
+    & .nav-link > span:not(.ph),
+    & nav small,
+    & .profile-label,
+    & .timer-choices,
+    & .timer-memo,
+    & .timer-empty,
+    & .composer[data-running="false"] {
+      display: none;
+    }
+    & .workspace-owner,
+    & .timer-clock {
+      flex-direction: column;
+    }
+    & .composer,
+    & .timer-clock {
+      margin: 0;
+      padding: 0;
+      border: 0;
+      font-size: 11px;
+      background: transparent;
+    }
+    & .expand-timer {
+      display: flex;
+    }
+    & .expand-timer,
+    & .composer {
+      padding-block: 12px;
+      margin-bottom: 10px;
+      border-block: 1px solid var(--line);
+      border-radius: 0;
+    }
+  }
+}
+@media screen and (width < 735px) {
+  .shell {
+    display: block;
+  }
+  .sidebar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    position: static;
+    height: auto;
+    padding-bottom: 8px;
+    gap: 6px;
+    border: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .sidebar-heading {
+    min-height: 44px;
+  }
+  .sidebar .sidebar-fold,
+  .sidebar nav small,
+  .sidebar .workspace-owner .profile-link,
+  .sidebar footer .nav-link span:not(.ph) {
+    display: none;
+  }
+  .sidebar footer {
+    display: flex;
+    grid-area: 1 / 2;
+    margin: 0;
+    padding: 0;
+  }
+  .sidebar-settings {
+    margin: 0;
+    padding: 0;
+  }
+  .workspace-owner {
+    position: static;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  .sidebar footer .nav-link {
+    padding: 5px;
+  }
+  .sidebar .timer-empty,
+  .sidebar .composer,
+  .sidebar nav {
+    grid-column: 1/-1;
+  }
+  .sidebar nav {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+  .sidebar nav .nav-link {
+    flex: 1 0 auto;
+    width: auto;
+    justify-content: center;
+    padding: 6px;
+    min-height: 32px;
+    font-size: 12px;
+    gap: 5px;
+  }
+  .sidebar nav .nav-link .ph {
+    display: none;
+  }
+  .sidebar .composer:not(:has(input[type="datetime-local"])) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    padding: 6px 10px;
+  }
+  .sidebar .composer:not(:has(input[type="datetime-local"])) .timer-clock {
+    grid-area: 1 / 2;
+    padding: 0;
+    margin: 0;
+    border: 0;
+    font-size: 17px;
+  }
+  .shell > main {
+    padding: 16px 12px;
+  }
+}
+@media screen and (width < 590px) {
+  .sidebar nav {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .sidebar nav .nav-link:last-of-type {
+    grid-column: 1/-1;
+  }
+}
+@media screen and (width < 440px) {
+  .sidebar .timer-memo {
+    grid-column: 1/-1;
+  }
+  .sidebar .composer:not(:has(input[type="datetime-local"])) .timer-clock {
+    grid-area: 2 / 2;
+  }
+  .sidebar .timer-manual {
+    grid-column: 1/-1;
+  }
+}
+@media screen and (width < 375px) {
+  .sidebar .composer:has(.timer-rate) .timer-choices {
+    grid-column: 1/-1;
+  }
+  .sidebar .composer:has(.timer-rate):not(:has(input[type="datetime-local"])) .timer-clock {
+    grid-area: 3 / 1 / 4 / -1;
+  }
+}
+@media (pointer: coarse) {
+  .sidebar nav .nav-link,
+  .sidebar .nav-link {
+    min-height: 44px;
+  }
+}

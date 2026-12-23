@@ -66,6 +66,8 @@ export const help = `Passo Hours development
   pnpm dev --keep-platforms        Skip the shutdown question and keep Supabase
 
   Services: web, extension, supabase, all. Lists can be repeated or comma-separated.
+  On Linux a new app session replaces this checkout's web and WXT servers.
+  Supabase and unrelated port listeners are left running.
   [r] restart apps   [s] restart selected   [a] switch web sign-in
   [u] show URLs      [h] toggle help        [q] or [Ctrl+C] stop
 `;

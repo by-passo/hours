@@ -1,12 +1,37 @@
-import { component$, render, useSignal } from "@qwik.dev/core";
+import { component$, render, useSignal, useTask$, useVisibleTask$ } from "@qwik.dev/core";
 import { createClient } from "@supabase/supabase-js";
-import { Timer, field, formHandler, logo, theme, tick, type Theme } from "../../../packages/ui/common.tsx";
+import { isNewWorkspace } from "../../../packages/contracts/index.ts";
+import { extensionPath } from "../../../packages/contracts/extension.ts";
+import { field, formHandler, logo, tick } from "../../../packages/ui/common.tsx";
+import { WorkspaceNav, destinations, initialPage, type Page } from "./workspace-nav.tsx";
+import { Appearance, type Theme } from "../../../packages/ui/appearance.tsx";
+import { applyTheme } from "../../../packages/ui/theme.ts";
+import { setAnalyticsConsent, trackAction } from "./analytics.ts";
+import { forgetGettingStarted, GettingStarted } from "./getting-started.tsx";
 import { request } from "../../../packages/ui/request.ts";
 import { Projects, Tracking } from "./work.tsx";
-import { Invoices, Portal, type PortalData } from "./invoices.tsx";
+import { Invoices } from "./invoices.tsx";
+import { ClientPortal, LivePortal } from "./portal.tsx";
+import { ImportData } from "./import-data.tsx";
+import { importCache } from "./import-cache.ts";
+import { Onboarding } from "./onboarding.tsx";
 import { Settings, consent, IssuerForm, type Member } from "./settings.tsx";
+import { Clients } from "./clients.tsx";
+import { ExtensionApproval, prepareApproval } from "./extension-approval.tsx";
+import {
+  chooseClient,
+  chooseProject,
+  forgetPerspective,
+  normalizePerspective,
+  personalClient,
+  readPerspective,
+  savePerspective,
+  type Perspective
+} from "./perspective.ts";
 
 const portal = location.pathname === "/portal";
+const connecting = location.pathname === extensionPath;
+if (connecting) prepareApproval();
 const localOwner = import.meta.env.DEV && import.meta.env.VITE_LOCAL_AUTH !== "1";
 const auth =
   portal || localOwner
@@ -17,98 +42,177 @@ const inbox = import.meta.env.DEV ? import.meta.env.VITE_MAILPIT_URL : undefined
 const root = document.getElementById("app")!;
 const Login = component$(() => {
   const email = useSignal("");
+  const code = useSignal<HTMLInputElement>();
   const message = useSignal("");
   const mode = useSignal<Theme>((sessionStorage.appearance as Theme) || "system");
+  useVisibleTask$(
+    ({ track }) => {
+      if (track(email)) code.value?.focus();
+    },
+    { strategy: "document-ready" }
+  );
   return (
-    <main class="center">
-      <div class="card stack">
-        <div class="row">
-          {logo()}
-          {theme(mode.value, (m) => {
+    <main class="setup">
+      <section class="setup-card">
+        <header class="row">{logo()}</header>
+        <div class="stack">
+          <h1>{email.value ? "Check your email" : "Welcome to Passo Hours"}</h1>
+          {email.value && (
+            <p id="code-hint">
+              Enter the six-digit code sent to <strong>{email.value}</strong>.
+            </p>
+          )}
+          {inbox ? (
+            <p>
+              Local sign-in codes go to{" "}
+              <a href={inbox} target="_blank" rel="noreferrer">
+                Mailpit
+              </a>
+              , not your real inbox.
+            </p>
+          ) : (
+            !email.value && (
+              <button
+                onClick$={async () => {
+                  const { error } = await auth!.signInWithOAuth({
+                    provider: "google",
+                    options: { redirectTo: location.href }
+                  });
+                  if (error) message.value = error.message;
+                }}
+              >
+                Continue with Google
+              </button>
+            )
+          )}
+          <form
+            preventdefault:submit
+            onSubmit$={formHandler(async (f) => {
+              if (!email.value) {
+                const address = field(f, "email");
+                const { error } = await auth!.signInWithOtp({ email: address });
+                if (error) message.value = error.message;
+                else {
+                  message.value = "";
+                  email.value = address;
+                }
+              } else {
+                const { error } = await auth!.verifyOtp({
+                  type: "email",
+                  email: email.value,
+                  token: field(f, "code").trim()
+                });
+                if (error) message.value = error.message;
+                else location.reload();
+              }
+            })}
+          >
+            {email.value ? (
+              <label>
+                One-time code
+                <input
+                  key="code"
+                  ref={code}
+                  name="code"
+                  type="text"
+                  aria-describedby="code-hint"
+                  autoComplete="one-time-code"
+                  inputMode="numeric"
+                  pattern={"\\s*[0-9]{6}\\s*"}
+                  required
+                />
+              </label>
+            ) : (
+              <label>
+                Email
+                <input key="email" name="email" type="email" autoComplete="email" required />
+              </label>
+            )}
+            <button class="primary">{email.value ? "Verify" : "Continue with email"}</button>
+          </form>
+          {message.value && <p role="status">{message.value}</p>}
+        </div>
+      </section>
+      <footer class="row">
+        <Appearance
+          mode={mode.value}
+          change$={(m) => {
             sessionStorage.appearance = m;
             mode.value = m;
-          })}
-        </div>
-        <h1>Welcome to Passo Hours</h1>
-        {inbox ? (
-          <p>
-            Local sign-in codes go to{" "}
-            <a href={inbox} target="_blank" rel="noreferrer">
-              Mailpit
-            </a>
-            , not your real inbox.
-          </p>
-        ) : (
-          <button
-            onClick$={async () => {
-              const { error } = await auth!.signInWithOAuth({
-                provider: "google",
-                options: { redirectTo: location.href }
-              });
-              if (error) message.value = error.message;
-            }}
-          >
-            Continue with Google
-          </button>
-        )}
-        <form
-          preventdefault:submit
-          onSubmit$={formHandler(async (f) => {
-            if (!email.value) {
-              const address = field(f, "email");
-              const { error } = await auth!.signInWithOtp({ email: address });
-              if (error) message.value = error.message;
-              else {
-                message.value = `Enter the code sent to ${address}.`;
-                email.value = address;
-              }
-            } else {
-              const { error } = await auth!.verifyOtp({
-                type: "email",
-                email: email.value,
-                token: field(f, "code").trim()
-              });
-              if (error) message.value = error.message;
-              else location.reload();
-            }
-          })}
-        >
-          {email.value ? (
-            <label>
-              One-time code
-              <input key="code" name="code" autoComplete="one-time-code" inputMode="numeric" required />
-            </label>
-          ) : (
-            <label>
-              Email
-              <input key="email" name="email" type="email" autoComplete="email" required />
-            </label>
-          )}
-          <button class="primary">{email.value ? "Verify" : "Continue with email"}</button>
-        </form>
-        <p>{message.value}</p>
-      </div>
+          }}
+        />
+      </footer>
     </main>
   );
 });
 
-const nav = { "Time tracker": "◷", Projects: "▤", Reports: "▥", Invoices: "▧", Settings: "⚙" };
 const App = component$(({ initial, clients }: { initial: Member; clients: Record<string, string> }) => {
   const state = useSignal(initial);
-  const page = useSignal(initial.projects.length ? "Time tracker" : "Projects");
+  const perspective = useSignal<Perspective>(() => readPerspective(initial.accountId, initial));
+  const setup = useSignal<"start" | "edit" | undefined>(
+    isNewWorkspace(initial) && location.pathname !== "/authorize" && !connecting ? "start" : undefined
+  );
+  const page = useSignal(initialPage(initial));
+  const context = useSignal<{
+    project?: string;
+    newForClient?: string;
+    preview?: string;
+    client?: string;
+    invoice?: string;
+    returnProject?: string;
+    newClient?: boolean;
+    newProject?: boolean;
+    returnAfterCreate?: Page;
+  }>({});
+  function changePerspective(value: Perspective) {
+    perspective.value = value;
+    savePerspective(state.value.accountId, value);
+  }
+  function navigate(name: Page, detail: typeof context.value = {}) {
+    if (name === "Projects" && detail.project)
+      changePerspective(chooseProject(state.value, perspective.value, detail.project));
+    if (name === "Invoices" && detail.client) changePerspective(chooseClient(perspective.value, detail.client));
+    setup.value = undefined;
+    context.value = detail;
+    page.value = name;
+    error.value = "";
+    history.replaceState(null, "", destinations[name].path);
+    window.scrollTo(0, 0);
+  }
   const error = useSignal("");
   const w = state.value;
-  const send = async (action?: string, input?: unknown) => {
+  const forgetImport = () =>
+    importCache(w.accountId, () => {
+      error.value = "Couldn’t clear local import data. Clear this site’s data in your browser.";
+    }).replace();
+  const send = async (action?: string, input?: unknown, operation: string = crypto.randomUUID()) => {
     try {
       const current = state.value;
-      const data = await request<Member>("/api/member", await token(), {
+      const session = (await auth?.getSession())?.data.session;
+      if (auth && session?.user.id !== current.accountId) {
+        location.reload();
+        return false;
+      }
+      const data = await request<Member>("/api/member", session?.access_token ?? "", {
         action,
         input,
-        operation: crypto.randomUUID()
+        operation
       });
       if (action || current === state.value) state.value = data;
-      if (action) error.value = "";
-      if (action === "create_project") page.value = "Time tracker";
+      if (action) {
+        error.value = "";
+        trackAction(current.accountId, action, input, operation);
+      }
+      if (action === "create_client" && context.value.newClient && context.value.returnAfterCreate) {
+        const created = data.clients.find((client) => !current.clients.some((old) => old.id === client.id));
+        if (created) changePerspective(chooseClient(perspective.value, created.id));
+        navigate(context.value.returnAfterCreate);
+      }
+      if (action === "create_project") {
+        const created = data.projects.find((project) => !current.projects.some((old) => old.id === project.id));
+        if (created) changePerspective(chooseProject(data, perspective.value, created.id));
+        navigate(context.value.returnAfterCreate ?? "Timesheet");
+      }
       return true;
     } catch (e) {
       error.value = (e as Error).message;
@@ -125,73 +229,208 @@ const App = component$(({ initial, clients }: { initial: Member; clients: Record
       return "";
     }
   };
-  const ready = useSignal(false);
-  if (!ready.value) {
-    ready.value = true;
-    setInterval(() => {
+  useTask$(({ cleanup }) => {
+    const refresh = () => void send();
+    const interval = setInterval(() => {
       if (!document.hidden) void send();
     }, 15000);
-    window.addEventListener("focus", () => void send());
-  }
-  document.documentElement.dataset.theme = w.theme.mode;
+    window.addEventListener("focus", refresh);
+    cleanup(() => {
+      clearInterval(interval);
+      window.removeEventListener("focus", refresh);
+    });
+  });
+  useTask$(({ track }) => {
+    const workspace = track(state);
+    const current = track(perspective);
+    const valid = normalizePerspective(workspace, current);
+    if (valid.client !== current.client || valid.project !== current.project) changePerspective(valid);
+  });
+  applyTheme(w.theme.mode);
+  const returnAfterCreate = context.value.returnAfterCreate;
+  const perspectiveProps = {
+    w,
+    perspective,
+    changePerspective$: changePerspective,
+    addClient$: () => navigate("Clients", { newClient: true, returnAfterCreate: page.value }),
+    addProject$: () =>
+      navigate("Projects", {
+        newProject: true,
+        newForClient:
+          perspective.value.client === personalClient
+            ? ""
+            : w.clients.some((client) => client.id === perspective.value.client)
+              ? perspective.value.client
+              : undefined,
+        returnAfterCreate: page.value
+      })
+  };
   const warning = error.value && <p role="alert">{error.value}</p>;
-  if (!w.issuer.name || location.pathname === "/authorize")
+  if (connecting)
+    return (
+      <div>
+        {warning}
+        <ExtensionApproval key="connection" w={w} send={send} />
+      </div>
+    );
+  if (setup.value) {
+    const editing = setup.value === "edit";
+    return (
+      <Onboarding
+        key="setup"
+        w={w}
+        send={send}
+        error={error.value}
+        localOwner={localOwner}
+        editing={editing}
+        startImport={page.value === "Platform imports"}
+        close$={() => navigate(editing ? "Profile" : "Timesheet")}
+        finish$={(goal) =>
+          navigate(
+            editing
+              ? "Profile"
+              : goal === "invoicing"
+                ? "Invoices"
+                : goal === "projects"
+                  ? "Projects"
+                  : goal === "importing"
+                    ? "Platform imports"
+                    : "Timesheet"
+          )
+        }
+        openImports$={() => navigate("Platform imports")}
+        openInvoices$={() => navigate("Invoices")}
+      />
+    );
+  }
+  if (location.pathname === "/authorize")
     return (
       <main class="center">
         <div class="row">
           {logo()}
-          {theme(w.theme.mode, (mode) => send("set_theme", { mode, revision: w.theme.revision }))}
+          <Appearance mode={w.theme.mode} change$={(mode) => send("set_theme", { mode, revision: w.theme.revision })} />
         </div>
         {warning}
         {w.issuer.name ? (
           consent(w, grant, clients)
         ) : (
           <section class="card stack">
-            <h1>Welcome to Passo Hours</h1>
-            <p>Set up the business that will appear on your invoices.</p>
-            <IssuerForm issuer={w.issuer} send={send} />
+            <h1>Set up your issuer</h1>
+            <p>Confirm your billing identity before connecting an assistant.</p>
+            <IssuerForm w={w} send={send} />
+            <a href="/">Cancel</a>
           </section>
         )}
       </main>
     );
   return (
     <div class="shell">
-      <aside>
-        {logo()}
-        <strong>{w.issuer.name}</strong>
-        <Timer data={w} send={send} manual />
-        <nav>
-          {Object.entries(nav).map(([name, icon]) => (
-            <button key={name} aria-pressed={page.value === name} onClick$={() => (page.value = name)}>
-              <span aria-hidden="true">{icon}</span>
-              {name}
-            </button>
-          ))}
-        </nav>
-        {auth ? (
-          <button
-            onClick$={async () => {
-              await auth.signOut();
-              location.assign("/");
-            }}
-          >
-            Sign out
-          </button>
-        ) : (
-          <small>Local workspace</small>
-        )}
-      </aside>
+      <WorkspaceNav
+        key="workspace"
+        w={w}
+        send={send}
+        page={page.value}
+        navigate$={navigate}
+        signOut$={
+          auth
+            ? async () => {
+                await forgetImport();
+                await auth.signOut();
+                location.assign("/");
+              }
+            : undefined
+        }
+      />
       <main>
-        <h1>{page.value}</h1>
         {warning}
-        {page.value === "Settings" ? (
-          <Settings w={w} send={send} grant={grant} />
+        <GettingStarted w={w} navigate$={(target) => navigate(target)} />
+        {page.value === "Platform imports" ? (
+          <ImportData key="import" w={w} send={send} openInvoices$={() => navigate("Invoices")} />
+        ) : page.value === "Settings" || page.value === "Profile" ? (
+          <Settings
+            key="settings"
+            w={w}
+            send={send}
+            page={page.value}
+            navigate$={navigate}
+            editSetup$={() => {
+              error.value = "";
+              setup.value = "edit";
+              window.scrollTo(0, 0);
+            }}
+            delete$={async (email, confirmation) => {
+              if (!auth) throw new Error("Sign in to delete your account.");
+              const result = await request<{ deleted: boolean }>("/api/member", await token(), {
+                action: "delete_account",
+                input: { email, confirmation }
+              });
+              if (!result.deleted) throw new Error("Deletion was not confirmed.");
+              await forgetImport();
+              setAnalyticsConsent(w.accountId, false);
+              forgetGettingStarted(w.accountId);
+              forgetPerspective(w.accountId);
+              await auth.signOut({ scope: "local" });
+              location.replace("/");
+            }}
+          />
+        ) : page.value === "Clients" && context.value.preview ? (
+          <ClientPortal
+            key={context.value.preview}
+            client={context.value.preview}
+            w={w}
+            grant={grant}
+            send={send}
+            close$={() => navigate("Clients")}
+          />
+        ) : page.value === "Clients" ? (
+          <Clients
+            key="clients"
+            w={w}
+            send={send}
+            project$={(project) => navigate("Projects", { project })}
+            newProject$={(newForClient) => navigate("Projects", { newForClient })}
+            invoices$={(client) => navigate("Invoices", { client })}
+            preview$={(preview) => navigate("Clients", { preview })}
+            initialNew={context.value.newClient}
+            cancelNew$={context.value.newClient && returnAfterCreate ? () => navigate(returnAfterCreate) : undefined}
+          />
         ) : page.value === "Projects" ? (
-          <Projects w={w} send={send} />
+          <Projects
+            key={context.value.newProject ? "new-project" : "projects"}
+            {...perspectiveProps}
+            send={send}
+            initialProjectId={context.value.project}
+            newForClientId={context.value.newForClient}
+            initialNew={context.value.newProject}
+            cancel$={
+              returnAfterCreate
+                ? () => navigate(returnAfterCreate)
+                : context.value.newForClient
+                  ? () => navigate("Clients")
+                  : undefined
+            }
+            initialTab={context.value.returnProject ? "invoices" : undefined}
+            invoices$={(client, invoice, returnProject) => navigate("Invoices", { client, invoice, returnProject })}
+          />
         ) : page.value === "Invoices" ? (
-          <Invoices w={w} send={send} />
+          <Invoices
+            key="invoices"
+            {...perspectiveProps}
+            send={send}
+            initialInvoiceId={context.value.invoice}
+            returnToProject$={
+              context.value.returnProject
+                ? () =>
+                    navigate("Projects", {
+                      project: context.value.returnProject,
+                      returnProject: context.value.returnProject
+                    })
+                : undefined
+            }
+            openImport$={() => navigate("Platform imports")}
+          />
         ) : (
-          <Tracking key={page.value} w={w} send={send} reports={page.value === "Reports"} />
+          <Tracking key={page.value} {...perspectiveProps} send={send} reports={page.value === "Reports"} />
         )}
       </main>
     </div>
@@ -204,24 +443,7 @@ async function boot() {
       sessionStorage.portal = location.hash.slice(1);
       history.replaceState(null, "", "/portal");
     }
-    const get = () => request<PortalData>("/api/portal", sessionStorage.portal, {});
-    const initial = await get();
-    const Live = component$(() => {
-      const data = useSignal<PortalData | null>(initial);
-      const ready = useSignal(false);
-      if (!ready.value) {
-        ready.value = true;
-        setInterval(async () => {
-          try {
-            data.value = await get();
-          } catch {
-            data.value = null;
-          }
-        }, 10000);
-      }
-      return data.value ? <Portal data={data.value} /> : <p>Portal unavailable.</p>;
-    });
-    await render(root, <Live />);
+    await render(root, <LivePortal />);
     return;
   }
   const session = await token();
@@ -230,7 +452,7 @@ async function boot() {
     return;
   }
   let initial = await request<Member>("/api/member", session, {});
-  if (sessionStorage.appearance && !initial.issuer.name && initial.theme.revision === 0) {
+  if (sessionStorage.appearance && isNewWorkspace(initial) && initial.theme.revision === 0) {
     initial = await request<Member>("/api/member", session, {
       action: "set_theme",
       input: { mode: sessionStorage.appearance, revision: 0 },

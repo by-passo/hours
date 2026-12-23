@@ -1,0 +1,100 @@
+button.import-ghost {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 10px;
+  background: transparent;
+  border: 0;
+  color: var(--accent);
+  border-radius: 9px;
+  min-height: 40px;
+  font-size: 13px;
+  font-weight: 560;
+}
+button.import-ghost:enabled:is(:hover, :focus-visible) {
+  background: var(--soft);
+}
+@media screen and (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  button.import-ghost:enabled:hover .ph {
+    transform: translateY(-2px);
+  }
+  button.import-ghost .ph {
+    transition: transform var(--motion-feedback) var(--motion-ease);
+  }
+}
+@media (max-width: 550px) {
+  .setup-actions .import-ghost {
+    width: 100%;
+  }
+}
+.import-card {
+  width: min(585px, 100%);
+  margin-inline: auto;
+  padding: 28px 30px;
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  background: var(--card);
+  box-shadow: 0 8px 34px #3c220007;
+}
+.import-sources {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.import-sources h1 {
+  font-size: 25px;
+}
+.import-sources h1 + p {
+  margin-top: 6px;
+}
+.import-sources .quiet {
+  margin-block: -12px -8px;
+}
+.import-sources .setup-choice {
+  border-color: var(--control-edge);
+}
+.import-sources .setup-choice:hover {
+  border-color: var(--accent);
+  background: var(--soft);
+}
+.import-sources .setup-choice:hover .setup-symbol {
+  background: var(--card);
+}
+.import-flow .import-sources h2 {
+  font-size: 14px;
+  margin: 0 0 10px;
+}
+.planned-sources {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(202px, 100%), 1fr));
+  gap: 8px;
+}
+.planned-sources button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  justify-content: space-between;
+  background: var(--panel-alt);
+  color: var(--muted);
+  border-color: var(--line);
+  cursor: not-allowed;
+  font-size: 13px;
+  min-height: 44px;
+}
+.planned-sources small {
+  font-size: 11px;
+  font-weight: 450;
+  border-radius: 12px;
+  padding: 2px 7px;
+  background: var(--soft);
+}
+@media (max-width: 554px) {
+  .import-card {
+    padding: 17px;
+    border-radius: 16px;
+  }
+  .import-sources h1 {
+    font-size: 22px;
+  }
+}

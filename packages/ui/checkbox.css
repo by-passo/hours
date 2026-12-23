@@ -1,0 +1,94 @@
+input[type="checkbox"]:not([role="switch"]) {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  padding: 0;
+  cursor: pointer;
+
+  &:disabled {
+    cursor: not-allowed;
+  }
+
+  /* Keep the platform checkbox in forced colors and on paper. */
+  @media screen and (forced-colors: none) {
+    appearance: none;
+    display: inline-grid;
+    border: 0;
+    border-radius: 5px;
+    box-shadow:
+      inset 0 0 0 1px color-mix(in srgb, var(--accent) var(--ui-hover, 0%), var(--control-edge)),
+      0 0 0 3px color-mix(in srgb, var(--accent) var(--ui-hover, 0%), transparent);
+    transition-property: none;
+
+    /* Fade the layers, not the palette, so a theme change stays instant. */
+    &::before,
+    &::after {
+      content: "";
+      grid-area: 1 / 1;
+      opacity: 0;
+      transition-property: none;
+    }
+    &::before {
+      background: var(--accent);
+      border-radius: inherit;
+    }
+    &::after {
+      background: var(--on);
+      mask: url("@phosphor-icons/core/regular/check.svg") center / 16px no-repeat;
+      transform: scale(0.65);
+    }
+    &:indeterminate::after {
+      mask: none;
+      place-self: center;
+      width: 10px;
+      height: 2px;
+      border-radius: 1px;
+    }
+    &:is(:checked, :indeterminate)::before,
+    &:is(:checked, :indeterminate)::after {
+      opacity: 1;
+      transform: none;
+    }
+    &:disabled {
+      opacity: 0.6;
+    }
+
+    @media (hover: hover) and (pointer: fine) {
+      &:enabled:hover {
+        --ui-hover: 12%;
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        &:enabled:not(:active) {
+          transition: --ui-hover var(--motion-feedback) var(--motion-ease);
+        }
+        &:enabled::before,
+        &:enabled::after {
+          transition:
+            opacity var(--motion-feedback) var(--motion-ease),
+            transform 150ms var(--motion-ease);
+        }
+      }
+    }
+    &:enabled:active {
+      --ui-hover: 24%;
+    }
+  }
+}
+
+label:has(input[type="checkbox"]:not([role="switch"])) {
+  cursor: pointer;
+  min-width: 24px;
+  min-height: 24px;
+  &:has(:disabled) {
+    cursor: not-allowed;
+  }
+  &.row {
+    flex-wrap: nowrap;
+    gap: 8px;
+  }
+  @media (pointer: coarse) {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}

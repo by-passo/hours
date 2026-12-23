@@ -2,9 +2,11 @@ import { readdir, readFile } from "node:fs/promises";
 import { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, expect, test } from "vite-plus/test";
 import { api } from "../apps/web/server/api.ts";
-import { digest, type Database } from "../apps/web/server/service.ts";
+import type { Database } from "../apps/web/server/service.ts";
+import { digest } from "../packages/contracts/digest.ts";
 import worker from "../apps/web/server/worker.ts";
 import { lineAmount } from "../packages/billing/index.ts";
+import { empty } from "../packages/contracts/index.ts";
 
 const pg = new PGlite();
 const db: Database = (fn) =>
@@ -18,7 +20,11 @@ beforeAll(async () => {
 afterAll(() => pg.close());
 const origin = "https://hours.example";
 const redirect_uri = "https://assistant.example/callback";
-const config = { origin, clients: { example: redirect_uri }, user: async (token: string) => token };
+const config = {
+  origin,
+  clients: { example: redirect_uri },
+  user: async (token: string) => (token ? { id: token } : null)
+};
 const call = (path: string, token: string, body: unknown) =>
   api(
     new Request(origin + path, {
@@ -37,7 +43,7 @@ const rpc = (token: string, name: string, args: unknown) =>
 
 test("a local owner only grants member access; the deployed Worker still requires sign-in", async () => {
   const owner = crypto.randomUUID();
-  const local = { ...config, user: async () => owner };
+  const local = { ...config, user: async () => ({ id: owner }) };
   const post = (path: string) => new Request(origin + path, { method: "POST", body: "{}" });
   expect((await api(post("/api/member"), db, local)).status).toBe(200);
   for (const path of ["/api/portal", "/api/extension", "/mcp"]) {
@@ -56,6 +62,880 @@ test("a local owner only grants member access; the deployed Worker still require
 test("round only after adding exact seconds", () => {
   expect(lineAmount(3 * 3600 + 122, 2700)).toBe(8192);
   expect(lineAmount(1, 1800)).toBe(1);
+});
+
+test("a session crossing weeks is billed once in the period where it started", async () => {
+  const owner = crypto.randomUUID();
+  await member(owner, "start_workspace", {
+    name: "Test",
+    zone: "UTC",
+    client: "Client",
+    project: "Project",
+    currency: "USD",
+    price: 6000
+  });
+  await member(owner, "set_issuer", { name: "Test", zone: "UTC" });
+  const w = await (await member(owner)).json();
+  const start = Date.parse("2024-01-07T23:50:00Z") / 1000;
+  const end = Date.parse("2024-01-08T00:20:00Z") / 1000;
+  const added = await (
+    await member(owner, "add_entry", {
+      project: w.projects[0].id,
+      rate: w.projects[0].rates[0].id,
+      memo: "Private",
+      billable: true,
+      start,
+      end
+    })
+  ).json();
+  const entry = added.entries[0];
+  const base = {
+    client: w.clients[0].id,
+    address: "Office",
+    description: "Work",
+    due: "2099-01-01",
+    instructions: "Transfer",
+    entries: [{ id: entry.id, revision: entry.revision, description: "Work" }]
+  };
+  const later = { ...base, from: "2024-01-08", through: "2024-01-14" };
+  const earlier = { ...base, from: "2024-01-01", through: "2024-01-07" };
+  expect((await member(owner, "save_invoice_draft", later)).status).toBe(400);
+  const saved = await member(owner, "save_invoice_draft", earlier);
+  expect(saved.status).toBe(200);
+  const state = await saved.json();
+  expect(state.invoices[0]).toMatchObject({
+    from: earlier.from,
+    through: earlier.through,
+    total: 3000,
+    lines: [{ seconds: 1800, amount: 3000 }]
+  });
+  expect(state.entries[0]).toMatchObject({ start, end, invoice: state.invoices[0].id });
+  const reserved = { ...base, entries: [{ ...base.entries[0], revision: state.entries[0].revision }] };
+  expect(
+    (await member(owner, "save_invoice_draft", { ...reserved, from: earlier.from, through: earlier.through })).status
+  ).toBe(400);
+  expect((await member(owner, "issue_invoice", { id: state.invoices[0].id, revision: 1 })).status).toBe(200);
+});
+
+test("a poll authenticated before deletion cannot recreate a missing workspace", async () => {
+  const owner = crypto.randomUUID();
+  let verified = false;
+  const response = await api(new Request(origin + "/api/member", { method: "POST", body: "{}" }), db, {
+    ...config,
+    user: async () => {
+      if (verified) return null;
+      verified = true;
+      return { id: owner, email: "sample@example.test" };
+    }
+  });
+  expect(response.status).toBe(400);
+  expect((await pg.query("select owner from hours.workspaces where owner=$1", [owner])).rows).toEqual([]);
+});
+
+test("deletion requires the signed-in owner, erases only their account and invalidates all grants", async () => {
+  const owner = crypto.randomUUID();
+  const other = crypto.randomUUID();
+  const email = "test-owner@example.test";
+  // Model just the Auth columns the transaction touches, never a live account.
+  await pg.exec("create schema auth; create table auth.users(id uuid primary key,email text not null)");
+  await pg.query("insert into auth.users values ($1,$2),($3,'other@example.test')", [owner, email, other]);
+  await member(owner, "start_workspace", { name: "Test", zone: "UTC", project: "Studying" });
+  await member(other, "start_workspace", { name: "Other", zone: "UTC" });
+  const extension = await grant(owner, { kind: "extension" });
+  const confirmation = { email, confirmation: "DELETE" };
+  const remove = (input: unknown, token = owner) =>
+    api(
+      new Request(origin + "/api/member", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ action: "delete_account", input })
+      }),
+      db,
+      { ...config, user: async (key) => (key === owner ? { id: owner, email } : null) }
+    );
+  expect((await member(owner, "delete_account", confirmation)).status).toBe(400);
+  expect((await remove(confirmation, extension)).status).toBe(401);
+  expect((await remove({ ...confirmation, owner: other })).status).toBe(400);
+  expect((await remove({ ...confirmation, email: "other@example.test" })).status).toBe(400);
+  expect((await remove({ ...confirmation, confirmation: "" })).status).toBe(400);
+  const w = await (await member(owner)).json();
+  await member(owner, "start_timer", { project: w.projects[0].id, rate: null, memo: "", billable: false });
+  expect((await remove(confirmation)).status).toBe(400);
+  await pg.query("update hours.workspaces set data=$2 where owner=$1", [
+    owner,
+    { ...w, invoices: [{ number: "ISSUED-001" }] }
+  ]);
+  expect((await remove(confirmation)).status).toBe(400);
+  await pg.query("update hours.workspaces set data=$2 where owner=$1", [owner, w]);
+  // A failed identity deletion must roll back workspace changes as well.
+  await pg.query("update auth.users set email='changed@example.test' where id=$1", [owner]);
+  expect((await remove(confirmation)).status).toBe(400);
+  expect((await call("/api/extension", extension, {})).status).toBe(200);
+  await pg.query("update auth.users set email=$2 where id=$1", [owner, email]);
+  expect(await (await remove(confirmation)).json()).toEqual({ deleted: true });
+  expect((await call("/api/extension", extension, {})).status).toBe(401);
+  for (const table of ["grants", "operations", "workspaces"]) {
+    expect((await pg.query(`select owner from hours.${table} where owner=$1`, [owner])).rows).toEqual([]);
+  }
+  expect((await pg.query("select id from auth.users")).rows).toEqual([{ id: other }]);
+  expect(await (await member(other)).json()).toMatchObject({ profile: { name: "Other" } });
+});
+
+test("setup can stop after workspace details or create a personal project without fake billing data", async () => {
+  const base = { name: "Studio", zone: "America/Sao_Paulo" };
+  const blank = crypto.randomUUID();
+  const skipped = await member(blank, "start_workspace", base);
+  expect(skipped.status).toBe(200);
+  expect(await skipped.json()).toMatchObject({
+    profile: { name: base.name },
+    issuer: { name: "", zone: base.zone },
+    clients: [],
+    projects: []
+  });
+  const owner = crypto.randomUUID();
+  const setup = { ...base, project: "Studying" };
+  expect((await member(owner, "start_workspace", { ...setup, price: 2500, currency: "USD" })).status).toBe(400);
+  const result = await member(owner, "start_workspace", setup);
+  expect(result.status).toBe(200);
+  const { projects, clients } = await result.json();
+  expect(clients).toEqual([]);
+  expect(projects).toMatchObject([{ name: "Studying", client: null, rates: [], billableByDefault: false }]);
+  const project = projects[0].id;
+  const input = { project, start: 100, end: 500, memo: "Math", billable: false, rate: null };
+  expect((await member(owner, "add_entry", { ...input, billable: true })).status).toBe(400);
+  expect((await member(owner, "add_rate", { project, name: "First", price: 4500 })).status).toBe(400);
+  const data = await (await member(owner, "add_entry", input)).json();
+  expect(data.entries).toMatchObject([input]);
+  const token = await grant(owner, { kind: "extension" });
+  const popup = await (await call("/api/extension", token, {})).json();
+  expect(popup.projects[0]).toMatchObject({ billableByDefault: false, rates: [] });
+  expect(popup.projects[0]).not.toHaveProperty("client");
+  expect(popup.projects[0]).not.toHaveProperty("price");
+  const timer = { project, rate: null, billable: false, memo: "Study" };
+  expect(
+    (await call("/api/extension", token, { action: "start_timer", input: timer, operation: crypto.randomUUID() }))
+      .status
+  ).toBe(200);
+});
+
+test("a client project can start unpriced, later accept a rate and still default to non-billable", async () => {
+  const owner = crypto.randomUUID();
+  const input = { name: "Studio", zone: "UTC", project: "Trial", client: "Example" };
+  const res = await member(owner, "start_workspace", input);
+  expect(res.status).toBe(200);
+  const { projects, clients } = await res.json();
+  const project = projects[0].id;
+  expect(projects[0]).toMatchObject({ client: clients[0].id, billableByDefault: false, rates: [] });
+  expect(clients[0].currency).toBeNull();
+  const row = { project, rate: null, memo: "Research", start: 500, end: 600, billable: false };
+  expect((await member(owner, "add_entry", row)).status).toBe(200);
+  const rate = { project, name: "Standard", price: 5000 };
+  expect((await member(owner, "add_rate", rate)).status).toBe(400);
+  const w = await (await member(owner, "add_rate", { ...rate, currency: "GBP" })).json();
+  expect(w.clients[0].currency).toBe("GBP");
+  expect(w.projects[0].billableByDefault).toBe(false);
+  expect(w.entries[0]).toMatchObject({ rate: null, billable: false });
+  expect(
+    (
+      await member(owner, "add_entry", {
+        ...row,
+        start: 700,
+        end: 800,
+        billable: true,
+        rate: w.projects[0].rates[0].id
+      })
+    ).status
+  ).toBe(200);
+  expect((await member(owner, "add_rate", { ...rate, name: "Other", currency: "EUR" })).status).toBe(400);
+});
+
+test("client profiles are owner-scoped replacements, with immutable currency and replay-safe renames", async () => {
+  const owner = crypto.randomUUID();
+  const base = { name: "Studio", currency: "BRL", address: "Office" };
+  const profile = {
+    ...base,
+    country: "Brasil",
+    contact: "Contact",
+    email: "contact@example.test",
+    language: "Português",
+    terms: 0,
+    methods: ["Pix", "Bank transfer"]
+  };
+  for (const invalid of [
+    { currency: null },
+    { currency: undefined },
+    { id: crypto.randomUUID() },
+    { accountId: owner },
+    { email: "not an email" },
+    { terms: -1 },
+    { terms: 1.5 },
+    { terms: 366 },
+    { methods: [{ name: "Pix", account: "example" }] },
+    { methods: ["https://example.test/pay"] }
+  ])
+    expect((await member(owner, "create_client", { ...profile, ...invalid })).status).toBe(400);
+  const { clients } = await (await member(owner, "create_client", profile)).json();
+  expect(clients).toMatchObject([profile]);
+  const { id, revision } = clients[0];
+  await member(owner, "create_client", { ...base, name: "Another" });
+  const edit = { ...profile, name: "Renamed", id, revision, terms: 365, language: "English" };
+  for (const invalid of [
+    { name: "  ANOTHER  " },
+    { currency: "EUR" },
+    { currency: null },
+    { owner },
+    { revision: undefined }
+  ])
+    expect((await member(owner, "update_client", { ...edit, ...invalid })).status).toBe(400);
+  expect((await member(crypto.randomUUID(), "update_client", edit)).status).toBe(400);
+  const operation = crypto.randomUUID();
+  const save = () => member(owner, "update_client", edit, operation);
+  expect((await save()).status).toBe(200);
+  const updated = await (await save()).json();
+  expect(updated.clients[0]).toEqual({ ...edit, revision: revision + 1 });
+  expect((await member(owner, "update_client", edit)).status).toBe(400);
+  const clear = { ...base, id, revision: revision + 1 };
+  expect((await member(owner, "update_client", clear, operation)).status).toBe(400);
+  expect((await member(owner, "update_client", clear)).status).toBe(200);
+  expect((await save()).status).toBe(200);
+  const reloaded = await (await member(owner)).json();
+  expect(reloaded.clients[0]).toEqual({ ...clear, revision: revision + 2 });
+  expect(reloaded.clients[1]).toEqual(updated.clients[1]);
+});
+
+test("structured client addresses generate invoice text without changing issued snapshots", async () => {
+  const owner = crypto.randomUUID();
+  const address = {
+    street: "  8160 S State St  ",
+    unit: "Suite 200",
+    district: "",
+    city: "Midvale",
+    region: "UT",
+    postalCode: "84047"
+  };
+  const input = {
+    name: "Client",
+    currency: "USD",
+    country: "United States",
+    address: "Do not trust this stale representation",
+    billingAddress: address
+  };
+  const created = await (await member(owner, "create_client", input)).json();
+  expect(created.clients[0].address).toBe("8160 S State St\nSuite 200\nMidvale, UT 84047\nUnited States");
+  expect(created.clients[0].billingAddress.street).toBe("8160 S State St");
+  const id = created.clients[0].id;
+  const original = {
+    id: crypto.randomUUID(),
+    revision: 1,
+    client: id,
+    currency: "USD",
+    number: "OLD-1",
+    issued: "2026-01-01",
+    due: "2026-01-31",
+    address: "Issued address must remain unchanged",
+    description: "Work",
+    instructions: "Transfer",
+    total: 100,
+    balance: 100,
+    lines: [],
+    receipts: []
+  };
+  created.invoices.push(original);
+  await pg.query("update hours.workspaces set data=$2 where owner=$1", [owner, created]);
+  const edit = { ...input, id, revision: 1, billingAddress: { ...address, city: "New city" } };
+  const operation = crypto.randomUUID();
+  const saved = await (await member(owner, "update_client", edit, operation)).json();
+  expect(saved.clients[0].address).toBe("8160 S State St\nSuite 200\nNew city, UT 84047\nUnited States");
+  expect(saved.invoices[0]).toEqual(original);
+  expect((await member(owner, "update_client", edit, operation)).status).toBe(200);
+  expect((await member(owner, "update_client", edit)).status).toBe(400);
+  expect((await member(crypto.randomUUID(), "update_client", edit)).status).toBe(400);
+  expect(
+    (
+      await member(owner, "create_client", {
+        ...input,
+        name: "Invalid",
+        billingAddress: { ...address, note: "private" }
+      })
+    ).status
+  ).toBe(400);
+  expect(
+    (
+      await member(owner, "create_client", {
+        ...input,
+        name: "Too long",
+        billingAddress: {
+          ...address,
+          street: "x".repeat(160),
+          unit: "x".repeat(160),
+          district: "x".repeat(160),
+          city: "x".repeat(160)
+        }
+      })
+    ).status
+  ).toBe(400);
+});
+
+test("onboarding answers persist across setup edits without changing existing work", async () => {
+  const owner = crypto.randomUUID();
+  const context = { teamSize: "2-9", industry: "design", discovery: "colleague", goal: "invoicing" };
+  const input = { name: "Studio", zone: "UTC", context };
+  for (const invalid of [
+    { ...context, teamSize: "unlimited" },
+    { ...context, goal: "payroll" },
+    { ...context, email: "private@example.test" }
+  ])
+    expect((await member(owner, "start_workspace", { ...input, context: invalid })).status).toBe(400);
+  const operation = crypto.randomUUID();
+  const start = () => member(owner, "start_workspace", input, operation);
+  const created = await (await start()).json();
+  expect(created.profile.context).toEqual(context);
+  expect((await start()).status).toBe(200);
+  const edit = { name: "Renamed", zone: "UTC", revision: created.setupRevision ?? 0 };
+  const updated = await (await member(owner, "upsert_setup", edit)).json();
+  expect(updated.profile.context).toEqual(context);
+  expect((await member(owner, "upsert_setup", { ...edit, context: {} })).status).toBe(400);
+  const cleared = await (
+    await member(owner, "upsert_setup", { ...edit, revision: updated.setupRevision, context: {} })
+  ).json();
+  expect(cleared.profile.context).toEqual({});
+  expect(cleared.projects).toEqual(created.projects);
+  expect(cleared.invoices).toEqual(created.invoices);
+});
+
+test("project settings persist independently of rates and historical time", async () => {
+  const owner = crypto.randomUUID();
+  const { clients } = await (
+    await member(owner, "create_client", { name: "Studio", address: "", currency: "USD" })
+  ).json();
+  const client = clients[0].id;
+  const fields = { name: "Design", budget: 7200, color: "#123abc" };
+  const input = { ...fields, client, price: 4500, cost: 2300, cycle: "fortnightly", cycleAnchor: "2026-05-11" };
+  for (const invalid of [
+    { cycleAnchor: undefined },
+    { cycleAnchor: "2026-02-29" },
+    { cycle: "daily" },
+    { cost: -1 },
+    { cost: 2.5 },
+    { budget: 1.5 },
+    { owner },
+    { id: crypto.randomUUID() }
+  ])
+    expect((await member(owner, "create_project", { ...input, ...invalid })).status).toBe(400);
+  const { projects } = await (await member(owner, "create_project", input)).json();
+  const { id, revision, rates } = projects[0];
+  expect(projects[0]).toMatchObject({
+    ...fields,
+    client,
+    cost: 2300,
+    cycle: input.cycle,
+    cycleAnchor: input.cycleAnchor
+  });
+  expect(rates).toMatchObject([{ price: input.price }]);
+  await member(owner, "create_project", { ...fields, name: "Other", client, price: 4000 });
+  const entry = { project: id, rate: rates[0].id, memo: "", billable: true, start: 100, end: 3700 };
+  const before = await (await member(owner, "add_entry", entry)).json();
+  expect(before.projects[1].cycle).toBe("weekly");
+  const edit = {
+    id,
+    revision,
+    name: "Review",
+    color: "#ee00ff",
+    budget: null,
+    cycle: "monthly",
+    billableByDefault: false
+  };
+  for (const invalid of [
+    { client: null },
+    { price: 1 },
+    { rates: [] },
+    { currency: "EUR" },
+    { cycle: "fortnightly" },
+    { cycle: undefined },
+    { name: "other" },
+    { accountId: owner }
+  ])
+    expect((await member(owner, "update_project", { ...edit, ...invalid })).status).toBe(400);
+  expect((await member(crypto.randomUUID(), "update_project", edit)).status).toBe(400);
+  const key = crypto.randomUUID();
+  const save = () => member(owner, "update_project", edit, key);
+  expect((await save()).status).toBe(200);
+  expect((await save()).status).toBe(200);
+  expect((await member(owner, "update_project", edit)).status).toBe(400);
+  const w = await (await member(owner)).json();
+  expect(w.projects[0]).toEqual({ ...edit, revision: revision + 1, client, rates });
+  expect(w.entries).toEqual(before.entries);
+  expect(w.invoices).toEqual([]);
+  expect(w.setupRevision).toBe((before.setupRevision ?? 0) + 1);
+});
+
+test("legacy unpriced records start at revision zero; setting a first rate invalidates open editors", async () => {
+  const owner = crypto.randomUUID();
+  const client = { id: crypto.randomUUID(), name: "Client", currency: null, address: "" };
+  const project = { id: crypto.randomUUID(), name: "Research", color: "#ffeedd", budget: null };
+  const w = empty();
+  w.clients.push(client);
+  w.projects.push({ ...project, client: client.id, rates: [], billableByDefault: false });
+  await pg.query("insert into hours.workspaces values($1,$2)", [owner, w]);
+  const setup = {
+    name: "Studio",
+    zone: "UTC",
+    client: client.name,
+    clientId: client.id,
+    project: project.name,
+    projectId: project.id
+  };
+  const profile = { ...client, revision: 0, contact: "New contact" };
+  expect((await member(owner, "update_client", { ...profile, currency: "USD" })).status).toBe(400);
+  const saved = await (await member(owner, "update_client", profile)).json();
+  expect(saved.clients[0]).toEqual({ ...profile, revision: 1 });
+  expect((await member(owner, "upsert_setup", { ...setup, revision: 0 })).status).toBe(400);
+  const edit = { ...project, revision: 0, cycle: "off" };
+  expect((await member(owner, "update_project", { ...edit, cost: 100 })).status).toBe(400);
+  expect((await member(owner, "update_project", { ...edit, billableByDefault: true })).status).toBe(400);
+  const updated = await (await member(owner, "update_project", edit)).json();
+  expect(updated.projects[0].revision).toBe(1);
+  expect((await member(owner, "upsert_setup", { ...setup, revision: saved.setupRevision })).status).toBe(400);
+  // A failed project must roll back its proposed first currency and revision.
+  const invalid = {
+    client: client.id,
+    name: "Trial",
+    color: project.color,
+    budget: null,
+    price: 2000,
+    currency: "EUR",
+    cycle: "fortnightly"
+  };
+  expect((await member(owner, "create_project", invalid)).status).toBe(400);
+  const rate = { project: project.id, name: "Standard", price: 3000, currency: "GBP" };
+  const priced = await (await member(owner, "add_rate", rate)).json();
+  expect(priced.setupRevision).toBe(updated.setupRevision + 1);
+  expect(priced.clients[0]).toEqual({ ...profile, revision: 2, currency: "GBP" });
+  expect(priced.projects[0]).toMatchObject({ revision: 2, cycle: "off", billableByDefault: false });
+  expect((await member(owner, "upsert_setup", { ...setup, revision: updated.setupRevision })).status).toBe(400);
+  expect((await member(owner, "update_client", { ...priced.clients[0], revision: 1 })).status).toBe(400);
+  expect((await member(owner, "update_project", { ...edit, revision: 1 })).status).toBe(400);
+  const final = await (await member(owner, "update_project", { ...edit, cost: 0, revision: 2 })).json();
+  expect(final.projects[0]).toMatchObject({ cost: 0, revision: 3, billableByDefault: false });
+});
+
+test("personal projects cannot have cycles, costs or billable defaults", async () => {
+  const owner = crypto.randomUUID();
+  const fields = { name: "Study", budget: null, color: "#abcdef" };
+  const create = { ...fields, client: null };
+  const { projects } = await (await member(owner, "create_project", create)).json();
+  expect(projects[0].cycle).toBe("off");
+  const edit = { ...fields, id: projects[0].id, revision: projects[0].revision, cycle: "off" };
+  for (const invalid of [{ cycle: "weekly" }, { cost: 0 }, { billableByDefault: true }]) {
+    expect((await member(owner, "create_project", { ...create, name: "Other", ...invalid })).status).toBe(400);
+    expect((await member(owner, "update_project", { ...edit, ...invalid })).status).toBe(400);
+  }
+  expect((await member(owner, "update_project", { ...edit, budget: 9000 })).status).toBe(200);
+});
+
+test("first project setup commits once, without assuming a workspace name is a billing identity", async () => {
+  const owner = crypto.randomUUID();
+  const operation = crypto.randomUUID();
+  const input = {
+    name: "My workspace",
+    zone: "America/Sao_Paulo",
+    currency: "BRL",
+    client: "Example",
+    project: "Website",
+    price: 3000
+  };
+  expect((await member(owner, "start_workspace", { ...input, zone: "Invalid" })).status).toBe(400);
+  expect((await (await member(owner)).json()).clients).toEqual([]);
+  const start = () => member(owner, "start_workspace", input, operation);
+  expect((await start()).status).toBe(200);
+  const w = await (await start()).json();
+  expect(w).toMatchObject({
+    profile: { name: input.name, currency: "BRL" },
+    issuer: { name: "", prefix: "", zone: input.zone },
+    clients: [{ name: input.client, address: "", currency: "BRL" }],
+    projects: [{ name: input.project, client: w.clients[0].id, rates: [{ price: 3000 }] }]
+  });
+  expect((await member(owner, "start_workspace", input)).status).toBe(400);
+  const existing = crypto.randomUUID();
+  await member(existing, "set_issuer", { name: "Old workspace", zone: "UTC" });
+  expect((await member(existing, "start_workspace", input)).status).toBe(400);
+});
+
+test("editing setup saves workspace and project defaults once, without repricing any time", async () => {
+  const owner = crypto.randomUUID();
+  const initial = { name: "Studio", zone: "UTC", project: "Design", client: "Example", price: 3000, currency: "USD" };
+  const first = await (await member(owner, "start_workspace", initial)).json();
+  const clientId = first.clients[0].id;
+  const projectId = first.projects[0].id;
+  const rate = first.projects[0].rates[0];
+  await member(owner, "set_issuer", { name: "Printed name", prefix: "PRINT", zone: "UTC" });
+  const entry = { project: projectId, rate: rate.id, memo: "Work", billable: true, start: 100, end: 3700 };
+  const before = await (await member(owner, "add_entry", entry)).json();
+  const key = crypto.randomUUID();
+  const edit = {
+    ...initial,
+    name: "New studio",
+    zone: "Europe/London",
+    client: "Renamed client",
+    project: "Redesign",
+    price: 4500,
+    clientId,
+    projectId,
+    revision: before.setupRevision ?? 0
+  };
+  const save = () => member(owner, "upsert_setup", edit, key);
+  expect((await save()).status).toBe(200);
+  const w = await (await save()).json();
+  expect(w.issuer).toEqual({ name: "Printed name", prefix: "PRINT", zone: "Europe/London" });
+  expect(w.profile).toMatchObject({ name: edit.name, currency: "USD" });
+  expect(w.clients).toEqual([{ ...first.clients[0], name: edit.client, revision: first.clients[0].revision + 1 }]);
+  expect(w.projects).toHaveLength(1);
+  expect(w.projects[0]).toMatchObject({
+    id: projectId,
+    revision: first.projects[0].revision + 1,
+    name: edit.project,
+    client: clientId,
+    rates: [{ price: 4500 }, rate]
+  });
+  expect(w.entries).toEqual(before.entries);
+  expect((await member(owner, "update_client", first.clients[0])).status).toBe(400);
+  const { id, revision, name, color, budget, cycle } = first.projects[0];
+  expect((await member(owner, "update_project", { id, revision, name, color, budget, cycle })).status).toBe(400);
+  expect((await member(owner, "upsert_setup", edit)).status).toBe(400);
+  const reset = await (await member(owner, "upsert_setup", { ...edit, price: 3000, revision: w.setupRevision })).json();
+  expect(reset.projects[0].rates).toEqual([rate, w.projects[0].rates[0]]);
+  const off = await (
+    await member(owner, "upsert_setup", {
+      ...edit,
+      price: undefined,
+      currency: undefined,
+      revision: reset.setupRevision
+    })
+  ).json();
+  expect(off.projects[0]).toEqual({
+    ...reset.projects[0],
+    revision: reset.projects[0].revision + 1,
+    billableByDefault: false
+  });
+  expect(off.entries).toEqual(before.entries);
+  expect(off.clients).toEqual(w.clients);
+});
+
+test("a setup edit preserves issued identities, running rates, history and grants", async () => {
+  const owner = crypto.randomUUID();
+  const base = { name: "Studio", zone: "UTC", client: "Customer", project: "Original", currency: "USD", price: 5000 };
+  const w = await (await member(owner, "start_workspace", base)).json();
+  await member(owner, "set_issuer", { name: "Issuer", zone: base.zone });
+  const client = w.clients[0].id;
+  const project = w.projects[0];
+  const work = { project: project.id, rate: project.rates[0].id, memo: "", billable: true };
+  const { entries } = await (await member(owner, "add_entry", { ...work, start: 100, end: 3700 })).json();
+  const { invoices } = await (
+    await member(owner, "save_invoice_draft", {
+      client,
+      description: "Services",
+      instructions: "Transfer",
+      address: "Office",
+      due: "2099-01-01",
+      entries: [{ id: entries[0].id, revision: 1 }]
+    })
+  ).json();
+  await member(owner, "issue_invoice", { id: invoices[0].id, revision: 1 });
+  const portal = await grant(owner, { kind: "portal", client });
+  const before = await (await member(owner, "start_timer", work)).json();
+  expect(before.invoices[0].number).toBeTruthy();
+  const change = { ...base, projectId: project.id, clientId: client, client: "New name", price: 6500, revision: 0 };
+  const stale = await member(owner, "upsert_setup", { ...change, theme: { mode: "light", revision: 1 } });
+  expect(stale.status).toBe(400);
+  const result = await member(owner, "upsert_setup", { ...change, theme: { mode: "dark", revision: 0 } });
+  expect(result.status).toBe(200);
+  const saved = await result.json();
+  expect(saved.theme).toEqual({ mode: "dark", revision: 1 });
+  expect(saved.entries).toEqual(before.entries);
+  expect(saved.counters).toEqual(before.counters);
+  expect(saved.invoices).toEqual(before.invoices);
+  expect(saved.projects[0].rates[0].price).toBe(6500);
+  expect(saved.clients[0].name).toBe("New name");
+  const updated = await (
+    await member(owner, "update_client", {
+      ...saved.clients[0],
+      name: "Another name",
+      address: "New office",
+      contact: "Private"
+    })
+  ).json();
+  expect(updated.invoices).toEqual(before.invoices);
+  const published = await (await call("/api/portal", portal, {})).json();
+  expect(published.invoices[0]).toMatchObject({ recipient: "Customer", total: 5000 });
+  expect(JSON.stringify(published)).not.toMatch(/New office|Private/);
+});
+
+test("setup edits require explicit targets, can add to a skipped setup, and leave skipped records alone", async () => {
+  const owner = crypto.randomUUID();
+  const base = { name: "Studio", zone: "UTC" };
+  const update = (input: unknown) => member(owner, "upsert_setup", input);
+  expect((await update({ ...base, revision: 0 })).status).toBe(400);
+  await member(owner, "start_workspace", base);
+  const initial = { ...base, project: "Demo", client: "Client", revision: 0 };
+  const created = await (await update(initial)).json();
+  const clientId = created.clients[0].id;
+  const projectId = created.projects[0].id;
+  const change = { ...initial, revision: created.setupRevision };
+  for (const invalid of [
+    change,
+    { ...change, clientId },
+    { ...change, projectId, client: undefined },
+    { ...change, clientId: crypto.randomUUID() },
+    { ...change, projectId: crypto.randomUUID(), clientId },
+    { ...change, projectId, clientId, price: 1500 },
+    { ...change, clientId, project: undefined }
+  ])
+    expect((await update(invalid)).status).toBe(400);
+  const extra = await (
+    await update({ ...change, clientId, project: "Another project", price: 1500, currency: "EUR" })
+  ).json();
+  expect(extra.clients).toHaveLength(1);
+  expect(extra.projects).toHaveLength(2);
+  expect(extra.projects[1].client).toBe(clientId);
+  const next = { ...change, clientId, projectId, currency: "GBP", price: 1000, revision: extra.setupRevision };
+  expect((await update(next)).status).toBe(400);
+  const skipped = await (await update({ ...base, name: "Another studio", revision: extra.setupRevision })).json();
+  expect(skipped.clients).toEqual(extra.clients);
+  expect(skipped.projects).toEqual(extra.projects);
+  const personal = await (await update({ ...base, project: "Studying", revision: skipped.setupRevision })).json();
+  expect(personal.projects[2]).toMatchObject({ client: null, rates: [], name: "Studying" });
+  expect(personal.clients).toEqual(extra.clients);
+  await member(owner, "set_issuer", { name: "Studio", zone: "America/Sao_Paulo" });
+  expect((await update({ ...base, revision: personal.setupRevision })).status).toBe(400);
+  const extension = await grant(owner, { kind: "extension" });
+  expect(
+    (await call("/api/extension", extension, { action: "upsert_setup", input: base, operation: crypto.randomUUID() }))
+      .status
+  ).toBe(400);
+});
+
+test("two invoices from Clockify stay separate, survive retries and freeze public details", async () => {
+  const owner = crypto.randomUUID();
+  await member(owner, "set_issuer", { name: "Test Studio", zone: "UTC" });
+  const time = {
+    kind: "time",
+    client: "Client A",
+    project: "Work",
+    memo: "Internal",
+    person: "Test",
+    currency: "USD",
+    billable: true,
+    billing: "unknown",
+    confirmed: true
+  };
+  const rows = [
+    { ...time, line: 2, start: 1704067200, end: 1704078122, seconds: 10922, price: 2700 },
+    { ...time, line: 3, start: 1704078122, end: 1704079922, seconds: 1800, price: 3000 },
+    { ...time, line: 4, start: 1704672000, end: 1704673800, seconds: 1800, price: 3000 }
+  ];
+  const imported = await member(owner, "import_clockify", {
+    source: "Original",
+    account: { workspaceId: "workspace", userId: "user" },
+    rows: rows.map((row) => ({ ...row, sourceId: `entry-${row.line}` }))
+  });
+  expect(imported.status).toBe(200);
+  const { clients, entries: work } = await imported.json();
+  function source(start: number, description: string) {
+    const { id, revision } = work.find((e: { start: number }) => e.start === start);
+    return { id, revision, description };
+  }
+  const client = clients[0].id;
+  const portal = await grant(owner, { kind: "portal", client });
+  const published = async () => (await (await call("/api/portal", portal, {})).json()).invoices;
+  const draft = {
+    client,
+    address: "Example address",
+    description: "Consulting",
+    due: "2099-01-01",
+    instructions: "Manual payment\nInclude the invoice number",
+    issuerDetails: "Test Street",
+    note: "Thank you",
+    from: "2024-01-01",
+    through: "2024-01-07",
+    entries: [source(rows[0].start, "Implementation"), source(rows[1].start, "Design")]
+  };
+  const save = (input: unknown, key?: ReturnType<typeof crypto.randomUUID>) =>
+    member(owner, "save_invoice_draft", input, key);
+  expect((await save({ ...draft, through: "2023-12-01" })).status).toBe(400);
+  expect((await save({ ...draft, entries: [] })).status).toBe(400);
+  expect((await save({ ...draft, entries: [{ ...draft.entries[0], amount: 1 }] })).status).toBe(400);
+  const key = crypto.randomUUID();
+  expect((await save(draft, key)).status).toBe(200);
+  const { invoices, entries, counters } = await (await save(draft, key)).json();
+  expect(invoices).toHaveLength(1);
+  expect(entries).toHaveLength(3);
+  expect(counters).toEqual({});
+  const first = { id: invoices[0].id, revision: 1 };
+  expect(invoices[0].total).toBe(9692);
+  const edit = { ...draft, draft: first, entries: [{ ...draft.entries[0], revision: 2 }] };
+  expect((await save(edit)).status).toBe(200);
+  expect((await save(edit)).status).toBe(400);
+  const second = { ...draft, from: "2024-01-08", through: "2024-01-14", entries: [source(rows[2].start, "Design")] };
+  const { invoices: pending } = await (await save(second)).json();
+  expect(pending).toHaveLength(2);
+  expect(await published()).toEqual([]);
+  expect((await member(owner, "issue_invoice", first)).status).toBe(400);
+  const month = new Date().toISOString().slice(0, 7);
+  const expectedNumber = `TEST-${month}-001`;
+  expect(
+    (await member(owner, "issue_invoice", { ...first, revision: 2, expectedNumber: `TEST-${month}-008` })).status
+  ).toBe(400);
+  const issueKey = crypto.randomUUID();
+  const issue = () => member(owner, "issue_invoice", { ...first, revision: 2, expectedNumber }, issueKey);
+  expect((await issue()).status).toBe(200);
+  await issue();
+  expect((await published()).length).toBe(1);
+  expect((await save({ ...edit, draft: { ...first, revision: 3 } })).status).toBe(400);
+  expect((await member(owner, "issue_invoice", { id: pending[0].id, revision: 1 })).status).toBe(200);
+  await member(owner, "set_issuer", { name: "Different Name", zone: "UTC" });
+  const visible = await published();
+  expect(visible).toHaveLength(2);
+  expect(JSON.stringify(visible)).not.toMatch(/Internal|clockify|Original/);
+  expect(visible[0]).toMatchObject({
+    number: expect.stringMatching(/^TEST-\d{4}-\d{2}-002$/),
+    total: 1500,
+    balance: 1500
+  });
+  expect(visible[1]).toMatchObject({
+    issuer: "Test Studio",
+    issuerDetails: "Test Street",
+    recipient: "Client A",
+    address: "Example address",
+    number: expectedNumber,
+    from: "2024-01-01",
+    through: "2024-01-07",
+    note: draft.note,
+    lines: [{ description: "Implementation", amount: 8192 }],
+    total: 8192,
+    balance: 8192
+  });
+});
+
+test("Clockify retries skip duplicates, keep prior bills private and require unbilled review", async () => {
+  const owner = crypto.randomUUID();
+  await member(owner, "set_issuer", { name: "Test", zone: "UTC" });
+  const base = { client: "Example", currency: "USD", project: "Site" };
+  const time = {
+    ...base,
+    kind: "time",
+    line: 2,
+    sourceId: "clockify-id",
+    memo: "Private",
+    billable: true,
+    billing: "unknown",
+    start: 100,
+    end: 3700,
+    seconds: 3600,
+    price: 2700
+  };
+  const history = {
+    kind: "invoices",
+    sourceId: "invoice-id",
+    client: "Example",
+    currency: "USD",
+    line: 2,
+    number: "OLD-7",
+    issued: "2024-01-01",
+    status: "Partial",
+    total: 10000,
+    balance: 7500
+  };
+  const account = { workspaceId: "workspace", userId: "user" };
+  const run = (rows: unknown[]) => member(owner, "import_clockify", { source: "Original", account, rows });
+  const rows = [time, { ...base, kind: "projects", sourceId: "project-id", line: 2, price: 2700 }, history];
+  expect((await member(owner, "import_clockify", { source: "Original", rows })).status).toBe(400);
+  expect((await run([{ ...time, fileHash: "c".repeat(64) }])).status).toBe(400);
+  expect((await run([{ ...time, sourceId: undefined }])).status).toBe(400);
+  expect((await run([{ ...time, start: undefined, end: undefined }])).status).toBe(400);
+  expect((await run(rows)).status).toBe(200);
+  const data = await (await run(rows)).json();
+  expect(data.entries).toHaveLength(0);
+  expect(data.clockify.time).toHaveLength(1);
+  expect(data.projects).toHaveLength(1);
+  expect(data.invoices).toEqual([]);
+  expect(data.clockify.invoices).toHaveLength(1);
+  expect(data.clockify.invoices[0].balance).toBe(7500);
+  const client = data.clients[0].id;
+  const { id, revision } = data.clockify.time[0];
+  const draft = {
+    client,
+    description: "Review",
+    entries: [{ id, revision }],
+    due: "2099-01-01",
+    instructions: "Transfer",
+    address: "Test"
+  };
+  expect((await member(owner, "save_invoice_draft", draft)).status).toBe(400);
+  const token = await grant(owner, { kind: "portal", client });
+  expect((await (await call("/api/portal", token, {})).json()).invoices).toEqual([]);
+  expect((await run([{ ...time, price: 1200 }])).status).toBe(400);
+  expect((await run([{ ...time, sourceId: "another", confirmed: true }])).status).toBe(400);
+  expect(
+    (await run([{ ...time, start: 4000, end: 7600, sourceId: "billed", billing: "billed", confirmed: true }])).status
+  ).toBe(400);
+  expect((await run([{ ...time, start: 4000, end: 7600, sourceId: "wrong-duration", seconds: 50 }])).status).toBe(400);
+  const released = await member(owner, "confirm_unbilled", { entries: [{ id, revision }] });
+  expect(released.status).toBe(200);
+  expect((await member(owner, "save_invoice_draft", draft)).status).toBe(200);
+  const after = await (await run(rows)).json();
+  expect(after.entries).toHaveLength(1);
+  expect(after.entries[0].invoice).toBeTruthy();
+});
+
+test("editing a draft changes reservations atomically and keeps source details private", async () => {
+  const owner = crypto.randomUUID();
+  await member(owner, "set_issuer", { name: "Test", zone: "UTC" });
+  const { clients } = await (
+    await member(owner, "create_client", {
+      name: "Example",
+      currency: "USD",
+      address: "Example address"
+    })
+  ).json();
+  const client = clients[0].id;
+  const { projects } = await (
+    await member(owner, "create_project", {
+      client,
+      name: "Private project",
+      color: "#eeeeee",
+      budget: null,
+      price: 2700
+    })
+  ).json();
+  const entry = { project: projects[0].id, rate: projects[0].rates[0].id, memo: "Private memo", billable: true };
+  for (const start of [3600, 7200]) await member(owner, "add_entry", { ...entry, start, end: start + 3600 });
+  const { entries } = await (await member(owner)).json();
+  const input = {
+    client,
+    instructions: "Transfer",
+    description: "Consulting",
+    due: "2099-01-01",
+    entries: [{ id: entries[0].id, revision: 1 }]
+  };
+  const { invoices } = await (await member(owner, "save_invoice_draft", input)).json();
+  const draft = { id: invoices[0].id, revision: 1 };
+  const edit = { ...input, draft, entries: [{ id: entries[1].id, revision: 1, description: "Review" }] };
+  expect(
+    (await member(owner, "save_invoice_draft", { ...edit, entries: [...edit.entries, ...edit.entries] })).status
+  ).toBe(400);
+  expect((await (await member(owner)).json()).entries[0].invoice).toBe(draft.id);
+  expect(
+    (await member(owner, "save_invoice_draft", { ...edit, from: "2024-01-01", through: "2024-01-31" })).status
+  ).toBe(400);
+  const updated = await (await member(owner, "save_invoice_draft", edit)).json();
+  expect(updated.entries[0].invoice).toBeUndefined();
+  expect(updated.entries[1].invoice).toBe(draft.id);
+  expect((await member(owner, "issue_invoice", { ...draft, revision: 2 })).status).toBe(200);
+  const token = await grant(owner, { kind: "portal", client });
+  const visible = await (await call("/api/portal", token, {})).json();
+  expect(visible.invoices[0].lines[0].description).toBe("Review");
+  expect(JSON.stringify(visible)).not.toContain(entries[1].id);
+  expect(JSON.stringify(visible)).not.toContain("Private");
 });
 
 test("issuer prefixes follow the first word, not the time zone", async () => {
@@ -104,16 +984,15 @@ test("an owner cannot use another owner's project; disable and replay check curr
   await member(owner, "revoke", grants[0].id);
   expect((await send()).status).toBe(401);
 });
-test("PKCE tool grants, invoice locks, retries and private portal balances", async () => {
-  const owner = crypto.randomUUID();
+
+async function mcpCode(owner: string, tools: string[]) {
   const verifier = crypto.randomUUID() + crypto.randomUUID();
-  await member(owner, "set_issuer", { name: "Example", prefix: "EX", zone: "UTC" });
   const code = await grant(owner, {
     kind: "mcp",
     client_id: "example",
     redirect_uri,
     code_challenge: await digest(verifier),
-    tools: ["get_billing_summary", "issue_invoice", "record_payment"]
+    tools
   });
   const exchange = (code_verifier: string) =>
     api(
@@ -131,6 +1010,92 @@ test("PKCE tool grants, invoice locks, retries and private portal balances", asy
       db,
       config
     );
+  return { verifier, exchange };
+}
+
+test("MCP keeps existing create grants and redacts private data on reads, writes and replays", async () => {
+  const owner = crypto.randomUUID();
+  const { scopes_supported } = await (await call("/.well-known/oauth-protected-resource", "", {})).json();
+  expect(scopes_supported).not.toContain("update_client");
+  expect(scopes_supported).not.toContain("update_project");
+  const { verifier, exchange } = await mcpCode(owner, [
+    "list_clients",
+    "list_projects",
+    "create_client",
+    "create_project"
+  ]);
+  const { access_token } = await (await exchange(verifier)).json();
+  const list = await (await call("/mcp", access_token, { jsonrpc: "2.0", id: 2, method: "tools/list" })).json();
+  const [, , createClient, createProject] = list.result.tools;
+  expect(Object.keys(createClient.inputSchema.properties).sort()).toEqual(["address", "currency", "name", "operation"]);
+  expect(Object.keys(createProject.inputSchema.properties).sort()).toEqual([
+    "budget",
+    "client",
+    "color",
+    "currency",
+    "name",
+    "operation",
+    "price"
+  ]);
+  const invoke = async (tool: string, args: unknown) => (await rpc(access_token, tool, args)).json();
+  const visible = async (tool: string, args: unknown) => {
+    const { result } = await invoke(tool, args);
+    expect(JSON.parse(result.content[0].text)).toEqual(result.structuredContent);
+    return result.structuredContent.records;
+  };
+  const contact = {
+    contact: "Private",
+    email: "private@example.test",
+    country: "Brasil",
+    language: "Português",
+    terms: 20,
+    methods: ["Pix"]
+  };
+  const client = { name: "Client", currency: "USD", address: "Address", operation: crypto.randomUUID() };
+  expect((await invoke("create_client", { ...client, ...contact })).error).toBeDefined();
+  const created = await visible("create_client", client);
+  expect(created).toEqual({ id: expect.any(String), name: client.name, currency: client.currency });
+  const fields = { name: "Design", color: "#abcdef", budget: null };
+  const create = { client: created.id, ...fields, price: 4000, operation: crypto.randomUUID() };
+  expect((await invoke("create_project", { ...create, cost: 2500 })).error).toBeDefined();
+  const project = await visible("create_project", create);
+  expect(project).toEqual({
+    ...fields,
+    id: expect.any(String),
+    client: created.id,
+    billableByDefault: true,
+    rates: [{ id: expect.any(String), name: "Standard", price: create.price }]
+  });
+  const w = await (await member(owner)).json();
+  const profile = { ...w.clients[0], ...contact };
+  const edit = { ...fields, id: project.id, revision: w.projects[0].revision, cycle: "monthly", cost: 2500 };
+  expect((await invoke("update_client", { ...profile, operation: crypto.randomUUID() })).error).toBeDefined();
+  expect((await invoke("update_project", { ...edit, operation: crypto.randomUUID() })).error).toBeDefined();
+  expect((await member(owner, "update_client", profile)).status).toBe(200);
+  const saved = await (await member(owner, "update_project", edit)).json();
+  expect(await visible("list_clients", {})).toEqual([created]);
+  expect(await visible("list_projects", {})).toEqual([project]);
+  // Preserve the pre-editor input digests, even when a stored command result
+  // contains more fields than the current grant allows.
+  for (const [action, input, record] of [
+    ["create_client", client, saved.clients[0]],
+    ["create_project", create, saved.projects[0]]
+  ]) {
+    const { operation, ...original } = input;
+    const { rows } = await pg.query(
+      "update hours.operations set result=$3 where owner=$1 and operation=$2 returning digest",
+      [owner, operation, record]
+    );
+    expect(rows).toEqual([{ digest: await digest(JSON.stringify([w.grants[0].id, action, original])) }]);
+  }
+  expect(await visible("create_client", client)).toEqual(created);
+  expect(await visible("create_project", create)).toEqual(project);
+});
+
+test("PKCE tool grants, invoice locks, retries and private portal balances", async () => {
+  const owner = crypto.randomUUID();
+  await member(owner, "set_issuer", { name: "Example", prefix: "EX", zone: "UTC" });
+  const { verifier, exchange } = await mcpCode(owner, ["get_billing_summary", "issue_invoice", "record_payment"]);
   expect((await exchange("bad")).status).toBe(400);
   const { access_token } = await (await exchange(verifier)).json();
   const discovery = await call("/mcp", access_token, { jsonrpc: "2.0", id: 2, method: "tools/list" });
@@ -203,6 +1168,18 @@ test("PKCE tool grants, invoice locks, retries and private portal balances", asy
   });
   expect(visible[0].balance).toBe(7192);
   expect(JSON.stringify(visible)).not.toMatch(/Private|private-reference/);
-  await grant(owner, { kind: "portal", client });
+  // A visitor cannot broaden the owner's grant by asking for another scope or client.
+  const broaden = await (await call("/api/portal", portal, { client: "other", progress: true })).json();
+  expect(broaden.client).toBe(client);
+  expect(broaden.progress).toBeUndefined();
+  const shared = await grant(owner, { kind: "portal", client, progress: true });
   expect((await call("/api/portal", portal, {})).status).toBe(401);
+  const preview = await (await call("/api/portal", shared, {})).json();
+  expect(preview.progress.projects).toMatchObject([
+    { name: "Test", tasks: [{ description: "Review", seconds: 10922 }], estimate: { amount: 0 } }
+  ]);
+  expect(JSON.stringify(preview)).not.toMatch(/Private|private-reference|entryIds|clockify/);
+  const { grants } = await (await member(owner)).json();
+  await member(owner, "revoke", grants.find((g: { kind: string }) => g.kind === "portal").id);
+  expect((await call("/api/portal", shared, {})).status).toBe(401);
 });

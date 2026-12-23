@@ -1,6 +1,6 @@
 import { type App, type Options, labels } from "../cli/options.ts";
 import { captureKeyboard, type Action } from "../lifecycle/keyboard.ts";
-import { Apps, checkPort } from "../runtime/apps.ts";
+import { Apps, checkPort, replaceDevelopment, sessionTitle } from "../runtime/apps.ts";
 import { startSupabase, stopSupabase, type Backend } from "../runtime/supabase.ts";
 import { DevelopmentView } from "../terminal/view.ts";
 import { chooseRestart, chooseShutdown } from "./prompts.ts";
@@ -51,6 +51,10 @@ export async function runDevelopment(
     try {
       await view.operation(restart ? `Restarting ${names}` : "Checking development services", async (progress) => {
         if (restart) await session.stop(selected);
+        else if (selected.length) {
+          process.title = sessionTitle;
+          await replaceDevelopment(root, signal, progress);
+        }
         signal.throwIfAborted();
         await Promise.all(selected.map((name) => checkPort(name)));
         if (!backend && options.services.includes("supabase")) {

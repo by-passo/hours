@@ -1,0 +1,51 @@
+name: Deploy Production
+
+on:
+  push:
+    branches: [production]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  validation:
+    name: Validate production
+    uses: ./.github/workflows/validation.yml
+    with:
+      target: production
+      domain: ${{ vars.PRODUCTION_DOMAIN }}
+      supabase-url: ${{ vars.PRODUCTION_SUPABASE_URL }}
+      supabase-key: ${{ vars.PRODUCTION_SUPABASE_PUBLISHABLE_KEY }}
+      umami-url: ${{ vars.PRODUCTION_UMAMI_URL }}
+      umami-website-id: ${{ vars.PRODUCTION_UMAMI_WEBSITE_ID }}
+      upload-artifact: true
+
+  release:
+    name: Release production
+    needs: validation
+    uses: ./.github/workflows/release.yml
+    with:
+      target: production
+      preview-domain: ${{ vars.PREVIEW_DOMAIN }}
+      production-domain: ${{ vars.PRODUCTION_DOMAIN }}
+      preview-project: ${{ vars.PREVIEW_SUPABASE_PROJECT_REF }}
+      production-project: ${{ vars.PRODUCTION_SUPABASE_PROJECT_REF }}
+      preview-url: ${{ vars.PREVIEW_SUPABASE_URL }}
+      production-url: ${{ vars.PRODUCTION_SUPABASE_URL }}
+      domain: ${{ vars.PRODUCTION_DOMAIN }}
+      project: ${{ vars.PRODUCTION_SUPABASE_PROJECT_REF }}
+      supabase-url: ${{ vars.PRODUCTION_SUPABASE_URL }}
+      supabase-key: ${{ vars.PRODUCTION_SUPABASE_PUBLISHABLE_KEY }}
+      umami-url: ${{ vars.PRODUCTION_UMAMI_URL }}
+      umami-website-id: ${{ vars.PRODUCTION_UMAMI_WEBSITE_ID }}
+      mcp-clients: ${{ vars.PRODUCTION_MCP_CLIENTS || '{}' }}
+      cloudflare-account-id: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+    secrets:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

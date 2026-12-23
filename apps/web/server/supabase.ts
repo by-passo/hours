@@ -27,7 +27,8 @@ export async function supabaseApi(
           headers: { apikey: env.SUPABASE_PUBLISHABLE_KEY, Authorization: `Bearer ${token}` }
         });
         if (!res.ok) return null;
-        return ((await res.json()) as { id: string }).id;
+        const { id, email } = (await res.json()) as { id: string; email?: string };
+        return { id, email };
       })
   };
   const db: Database = async (fn) => {

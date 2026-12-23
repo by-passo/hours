@@ -1,4 +1,12 @@
-import { find, requireValid, type Workspace, type Command, type Invoice } from "../contracts/index.ts";
+import {
+  find,
+  requireValid,
+  type Workspace,
+  type Command,
+  type Entry,
+  type Invoice,
+  type InvoiceDraft
+} from "../contracts/index.ts";
 import { localDay } from "../tracking/index.ts";
 
 export function invoicePrefix(name: string, current: Workspace["issuer"]) {
@@ -20,38 +28,97 @@ export function lineAmount(seconds: number, price: number) {
   requireValid(Number.isSafeInteger(cents), "Amount too large.");
   return cents;
 }
-export function billing(w: Workspace, c: Command, now: number) {
-  const today = localDay(now, w.issuer.zone);
-  if (c.action === "save_invoice_draft") {
-    const { entries, ...fields } = c.input;
-    const client = find(w.clients, fields.client);
-    const id = crypto.randomUUID();
-    const grouped = new Map<number, number>();
-    for (const source of entries) {
-      const e = find(w.entries, source.id, source.revision);
-      const project = find(w.projects, e.project);
-      requireValid(e.end && !e.invoice && e.billable && project.client === client.id, "Work is not available.");
-      const { price } = find(project.rates, e.rate);
-      grouped.set(price, (grouped.get(price) ?? 0) + e.end - e.start);
+
+export function nextNumber(w: Workspace, today: string) {
+  const month = today.slice(0, 7);
+  const sequence = (w.counters[month] ?? 0) + 1;
+  return { month, sequence, number: `${w.issuer.prefix}-${month}-${String(sequence).padStart(3, "0")}` };
+}
+
+export function inPeriod(e: Entry, zone: string, from: string, through: string) {
+  // Bill the whole stopped session in the period where it began. Calendar
+  // reports still place its seconds on the days they were actually worked.
+  const day = localDay(e.start, zone);
+  return e.end !== null && day >= from && day <= through;
+}
+
+// Both the interactive preview and the server resolve prices from historical
+// work. Group only identical public lines; private memos never supply defaults.
+export function draftTotals(w: Workspace, input: InvoiceDraft) {
+  const groups = new Map<string, { description: string; price: number; seconds: number; entryIds: string[] }>();
+  const ids = new Set<string>();
+  const { from, through } = input;
+  requireValid((!from && !through) || (from && through && from <= through), "Check the service dates.");
+  for (const source of input.entries) {
+    const e = find(w.entries, source.id, source.revision);
+    const project = find(w.projects, e.project);
+    requireValid(
+      e.end &&
+        !ids.has(e.id) &&
+        (!e.invoice || e.invoice === input.draft?.id) &&
+        e.billable &&
+        e.rate &&
+        project.client === input.client,
+      "Work is not available."
+    );
+    if (from && through)
+      requireValid(inPeriod(e, w.issuer.zone, from, through), "Choose the period in which this session started.");
+    const { price } = find(project.rates, e.rate);
+    const description = source.description || input.description;
+    const key = JSON.stringify([description, price]);
+    const group = groups.get(key) ?? { description, price, seconds: 0, entryIds: [] };
+    group.seconds += e.end - e.start;
+    group.entryIds.push(e.id);
+    groups.set(key, group);
+    ids.add(e.id);
+  }
+  const lines = Array.from(groups.values(), (line) => ({ ...line, amount: lineAmount(line.seconds, line.price) }));
+  const total = lines.reduce((sum, line) => sum + line.amount, 0);
+  requireValid(Number.isSafeInteger(total), "Amount too large.");
+  return { lines, total };
+}
+
+function saveDraft(w: Workspace, input: InvoiceDraft, today: string) {
+  const { entries, draft, ...fields } = input;
+  const client = find(w.clients, fields.client);
+  requireValid(client.currency, "Set a currency and rate before billing.");
+  const old = draft && find(w.invoices, draft.id, draft.revision);
+  requireValid(
+    !old || (!old.number && old.client === client.id && old.currency === client.currency),
+    "Only a private draft for the same client can be updated."
+  );
+  requireValid(!fields.through || fields.through <= today, "The service period cannot end in the future.");
+  const { lines, total } = draftTotals(w, input);
+  requireValid(total > 0, "Select work with a positive total.");
+  const id = old?.id ?? crypto.randomUUID();
+  const selected = new Set(entries.map((e) => e.id));
+  for (const e of w.entries) {
+    if (selected.has(e.id) && e.invoice !== id) {
       e.invoice = id;
       e.revision++;
+    } else if (e.invoice === id && !selected.has(e.id)) {
+      delete e.invoice;
+      e.revision++;
     }
-    const lines = Array.from(grouped, ([price, seconds]) => ({ price, seconds, amount: lineAmount(seconds, price) }));
-    const total = lines.reduce((n, l) => n + l.amount, 0);
-    requireValid(total > 0 && Number.isSafeInteger(total), "Invalid invoice total.");
-    const draft: Invoice = {
-      ...fields,
-      id,
-      lines,
-      total,
-      balance: total,
-      revision: 1,
-      currency: client.currency,
-      receipts: []
-    };
-    w.invoices.unshift(draft);
-    return { id, total, currency: client.currency, revision: 1 };
   }
+  const invoice: Invoice = {
+    ...fields,
+    id,
+    lines,
+    total,
+    balance: total,
+    revision: (old?.revision ?? 0) + 1,
+    currency: client.currency,
+    receipts: []
+  };
+  if (old) w.invoices[w.invoices.indexOf(old)] = invoice;
+  else w.invoices.unshift(invoice);
+  return { id, total, currency: client.currency, revision: invoice.revision };
+}
+
+export function billing(w: Workspace, c: Command, now: number) {
+  const today = localDay(now, w.issuer.zone);
+  if (c.action === "save_invoice_draft") return saveDraft(w, c.input, today);
   if (c.action !== "issue_invoice" && c.action !== "record_payment" && c.action !== "discard_draft")
     throw new Error("Not a billing command");
   const invoice = find(w.invoices, c.input.id, c.input.revision);
@@ -83,11 +150,48 @@ export function billing(w: Workspace, c: Command, now: number) {
       return { id: invoice.id, discarded: true };
     }
     const client = find(w.clients, invoice.client);
-    requireValid(w.issuer.name && invoice.due >= today, "Check issuer and due date.");
-    const month = today.slice(0, 7);
-    w.counters[month] = (w.counters[month] ?? 0) + 1;
-    invoice.number = `${w.issuer.prefix}-${month}-${String(w.counters[month]).padStart(3, "0")}`;
-    Object.assign(invoice, { issued: today, issuer: w.issuer.name, recipient: client.name, address: client.address });
+    const address = invoice.address || client.address;
+    requireValid(
+      w.issuer.name && address && invoice.due >= today && client.currency === invoice.currency,
+      "Check issuer, client address, currency and due date."
+    );
+    const reserved = w.entries.filter((e) => e.invoice === invoice.id);
+    const current = draftTotals(w, {
+      ...invoice,
+      draft: invoice,
+      entries: reserved.map((e) => ({
+        id: e.id,
+        revision: e.revision,
+        description: invoice.lines.find((l) => l.entryIds?.includes(e.id))?.description
+      }))
+    });
+    requireValid(
+      current.total === invoice.total &&
+        reserved.length &&
+        current.lines.length === invoice.lines.length &&
+        current.lines.every((line) =>
+          invoice.lines.some(
+            (saved) =>
+              line.price === saved.price &&
+              line.seconds === saved.seconds &&
+              line.description === (saved.description ?? invoice.description) &&
+              line.amount === saved.amount
+          )
+        ),
+      "The reserved work has changed. Review this draft."
+    );
+    const next = nextNumber(w, today);
+    requireValid(
+      !c.input.expectedNumber || c.input.expectedNumber === next.number,
+      "The next invoice number changed. Refresh and review before issuing."
+    );
+    requireValid(
+      !w.clockify?.invoices.some((old) => old.number === next.number),
+      "That number is already in the invoice archive."
+    );
+    w.counters[next.month] = next.sequence;
+    invoice.number = next.number;
+    Object.assign(invoice, { issued: today, issuer: w.issuer.name, recipient: client.name, address });
   }
   const { id, number, balance, currency, total } = invoice;
   return { id, number, balance, currency, total, revision: ++invoice.revision };

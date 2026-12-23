@@ -4,14 +4,19 @@
 
 - Before changing an app or package, read each applicable `AGENTS.md` from the
   repository root down to that directory. Nested instructions supplement these
-  guidelines. For a change spanning the workspace and popup, read both
+  guidelines. For a change spanning the workspace and side panel, read both
   `apps/web/AGENTS.md` and `apps/extension/AGENTS.md`.
 - This is the Passo Hours pnpm/Vite+ monorepo. Keep executable apps in `apps/`
   and shared product code in `packages/`. The current pilot has one workspace
   per authenticated owner. Do not assume the planned team roles exist.
+- For product work, start with [the audit and current decisions](docs/roadmap.md).
+  Use [the guide](docs/implementation.md) for behavior and architecture, the
+  private prototype for layout and interactions, and [the principles](docs/principles.md)
+  for product intent. Do not silently drop requirements or copy sample records.
+  Update the affected roadmap entries with evidence and remaining gaps.
 - `apps/web` owns the Qwik v2 client, private portal, OAuth consent and the
   Cloudflare Worker serving the API and MCP. `apps/extension` owns the WXT
-  Manifest V3 popup. `apps/dev-cli` owns local service orchestration.
+  Manifest V3 side panel. `apps/dev-cli` owns local service orchestration.
 - Keep Zod schemas and shared types in `packages/contracts`, time transitions
   in `packages/tracking`, financial calculations in `packages/billing`, MCP
   discovery and tool mapping in `packages/mcp`, and shared Qwik controls,
@@ -35,13 +40,14 @@
 - Use `pnpm check` for Vite+ formatting, lint and type checks, `pnpm format`
   for formatting and `pnpm build` to bundle web and extension. Review the
   resulting diff; do not edit generated build output.
-- Test Worker packaging with `pnpm run deploy --dry-run` using non-sensitive
-  configuration. See `README.md` for required inputs. A real deploy changes
-  a Cloudflare Worker and domain; confirm the target and approval first.
+- Test Worker packaging with `pnpm run deploy --env preview --dry-run` using
+  non-sensitive configuration. GitHub Actions is the normal release path;
+  see `docs/ci-cd.md`. A real deploy changes a Cloudflare Worker and domain;
+  confirm the target and approval first.
 
 ## Time and billing
 
-- Route mutations through the same server command path for web, popup and
+- Route mutations through the same server command path for web, side panel and
   authorized MCP calls. Check access on every request, including retries.
   Keep operation IDs stable across retries and check revisions before writes.
 - Keep timestamps and durations in integer seconds and money in minor units.

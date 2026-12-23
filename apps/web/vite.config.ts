@@ -2,13 +2,14 @@ import { defineConfig } from "vite-plus";
 import { localApiOrigin } from "./server/local-origin.ts";
 import { supabaseApi } from "./server/supabase.ts";
 import { localWorkspace } from "../../packages/contracts/local.ts";
-import { qwikClient } from "../../packages/ui/build.ts";
+import { localAssets, qwikClient } from "../../packages/ui/build.ts";
 
 export default defineConfig({
   ...qwikClient,
   // Let the API respond to extension preflights, not Vite's general CORS handler.
   server: { host: localWorkspace.hostname, port: Number(localWorkspace.port), strictPort: true, cors: false },
   plugins: [
+    localAssets,
     {
       name: "hours-local-only",
       configureServer(server) {
@@ -30,7 +31,9 @@ export default defineConfig({
         };
         // Only the loopback Vite server can supply an owner without Supabase Auth.
         const user =
-          process.env.VITE_LOCAL_AUTH === "1" ? undefined : async () => "00000000-0000-4000-8000-000000000001";
+          process.env.VITE_LOCAL_AUTH === "1"
+            ? undefined
+            : async () => ({ id: "00000000-0000-4000-8000-000000000001" });
         server.middlewares.use(async (req, res, next) => {
           if (!req.url || !/^\/(api\/|mcp$|token$|\.well-known\/)/.test(req.url)) return next();
           try {

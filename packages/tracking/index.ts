@@ -9,7 +9,12 @@ export function duration(s: number) {
 export function track(w: Workspace, c: Command, now: number) {
   const running = w.entries.find((e) => e.end === null);
   function save(work: Work, start: number, end: number | null, current?: Entry) {
-    find(find(w.projects, work.project).rates, work.rate);
+    const projectRecord = find(w.projects, work.project);
+    if (work.rate) find(projectRecord.rates, work.rate);
+    requireValid(
+      !work.billable || (projectRecord.client && work.rate),
+      "Billable time needs a client and an hourly rate."
+    );
     requireValid(start <= now && (end === null || (start < end && end <= now)), "Check start and end times.");
     requireValid(
       !w.entries.some((e) => e !== current && start < (e.end ?? Infinity) && (end ?? Infinity) > e.start),

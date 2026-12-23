@@ -1,0 +1,199 @@
+.ui-heading,
+.ui-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  min-width: 0;
+}
+.ui-heading > *,
+.ui-actions > * {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.ui-heading :is(h1, h2),
+.ui-empty h3 {
+  color: var(--ink);
+  font-weight: 650;
+}
+.ui-heading h1 {
+  font-size: 25px;
+  letter-spacing: -0.04em;
+}
+.ui-heading h2 {
+  font-size: 18px;
+}
+.ui-heading p {
+  margin-top: 3px;
+  font-size: 13px;
+}
+.ui-actions {
+  gap: 8px;
+  justify-content: center;
+}
+.ui-actions :is(button, input, select) {
+  min-height: 34px;
+  padding: 6px 10px;
+  font-size: 12px;
+  border-radius: 8px;
+}
+.ui-actions input[type="search"] {
+  width: 166px;
+}
+.ui-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  width: fit-content;
+  max-width: 100%;
+  padding: 3px;
+  border-radius: 9px;
+  background: var(--soft);
+}
+.ui-tabs button {
+  min-height: 28px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 550;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.ui-tabs button:hover {
+  color: var(--ink);
+}
+.ui-tabs button[aria-pressed="true"] {
+  background: var(--card);
+  color: var(--accent);
+  font-weight: 600;
+  box-shadow: inset 0 0 0 1px var(--muted);
+}
+.ui-tabs[data-variant="underline"] {
+  padding: 0;
+  gap: 3px 17px;
+  background: transparent;
+}
+.ui-tabs[data-variant="underline"] button {
+  min-height: 34px;
+  padding: 5px 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.ui-tabs[data-variant="underline"] button[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--ink);
+}
+.ui-project-chip,
+.ui-status {
+  display: inline-block;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  border-radius: 6px;
+  letter-spacing: 0;
+}
+.ui-project-chip {
+  padding: 4px 8px;
+  font-size: 11.5px;
+  font-weight: 620;
+  line-height: 1.25;
+}
+.ui-budget {
+  display: grid;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.ui-budget-track,
+.ui-budget-track > span {
+  display: block;
+  height: 6px;
+  border-radius: 5px;
+  background: var(--soft);
+}
+.ui-budget-track > span {
+  background: var(--accent);
+}
+:where(.ui-budget[data-over]) .ui-budget-track > span {
+  background: light-dark(#a44d16, #f5b378);
+}
+.ui-status {
+  padding: 2px 7px;
+  font-size: 11px;
+  font-weight: 590;
+  line-height: 1.4;
+  background: var(--bg);
+  color: var(--muted);
+}
+.ui-status[data-tone="success"] {
+  background: light-dark(#e0f3e8, #163227);
+  color: light-dark(#165d42, #91dfb8);
+}
+.ui-status[data-tone="info"] {
+  background: light-dark(#e0eeff, #1e3045);
+  color: light-dark(#204d77, #b7d7ff);
+}
+.ui-status[data-tone="warning"] {
+  background: light-dark(#fff1d9, #3b2a15);
+  color: light-dark(#7d3d03, #ffd18e);
+}
+.ui-status[data-tone="danger"] {
+  background: light-dark(#ffebe4, #452120);
+  color: light-dark(#922633, #ffb9ac);
+}
+.ui-empty {
+  display: grid;
+  justify-items: center;
+  gap: 9px;
+  padding: 19px 0 28px;
+  text-align: center;
+  font-size: 12px;
+}
+.ui-empty h3 {
+  font-size: 17px;
+}
+@media (max-width: 400px) {
+  .ui-heading .ui-actions,
+  .ui-tabs[data-variant="segmented"] {
+    width: 100%;
+  }
+  .ui-actions input[type="search"] {
+    flex: 1;
+    min-width: 95px;
+  }
+  .ui-tabs[data-variant="segmented"] button {
+    flex: 1;
+    padding-inline: 3px;
+    font-size: 11px;
+  }
+  .ui-tabs[data-variant="underline"] {
+    gap: 1px 11px;
+  }
+  .ui-tabs[data-variant="underline"] button {
+    font-size: 11.5px;
+  }
+}
+@media (pointer: coarse) {
+  .ui-actions :is(button, input, select),
+  .ui-tabs[data-variant] button {
+    min-height: 44px;
+  }
+}
+@media (forced-colors: active) {
+  .ui-tabs[data-variant] button[aria-pressed="true"] {
+    border: 2px solid Highlight;
+  }
+  .ui-budget-track {
+    outline: 1px solid CanvasText;
+  }
+  .ui-budget-track > span {
+    forced-color-adjust: none;
+    background: Highlight;
+  }
+}

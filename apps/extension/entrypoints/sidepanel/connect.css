@@ -1,0 +1,38 @@
+.extension .connect {
+  padding: 16px;
+  min-height: 242px;
+  gap: 18px;
+}
+.connect section {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.connect .logo {
+  font-size: 17px;
+}
+.connect h1 {
+  font-size: 21px;
+}
+.connect .primary {
+  min-height: 42px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+}
+.connect p {
+  font-size: 13px;
+}
+.connect summary {
+  width: fit-content;
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.connect label {
+  margin-top: 8px;
+}
+.connect .appearance {
+  --button-size: 28px;
+}
