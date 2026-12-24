@@ -190,13 +190,13 @@ const App = component$(({ initial, clients }: { initial: Member; clients: Record
     importCache(w.accountId, () => {
       error.value = "Couldn’t clear local import data. Clear this site’s data in your browser.";
     }).replace();
-  const memberRequest = async (body: unknown) => {
+  const memberRequest = async <T = Member & { savedDraft?: InvoiceDraft["draft"] },>(body: unknown) => {
     const session = (await auth?.getSession())?.data.session;
     if (auth && session?.user.id !== initial.accountId) {
       location.reload();
       throw new Error("Account changed. Sign in again.");
     }
-    return request<Member & { savedDraft?: InvoiceDraft["draft"] }>("/api/member", session?.access_token ?? "", body);
+    return request<T>("/api/member", session?.access_token ?? "", body);
   };
   const saveDraft: SaveDraft = async (input, operation) => {
     const { savedDraft, ...data } = await memberRequest({ action: "save_invoice_draft", input, operation });
@@ -446,6 +446,9 @@ const App = component$(({ initial, clients }: { initial: Member; clients: Record
             {...perspectiveProps}
             send={send}
             saveDraft$={saveDraft}
+            icon$={async (host) =>
+              (await memberRequest<{ icon?: string }>({ action: "payment_icon", input: host })).icon
+            }
             guard={invoiceGuard}
             initialInvoiceId={context.value.invoice}
             returnToProject$={

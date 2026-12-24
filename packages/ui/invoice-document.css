@@ -97,12 +97,12 @@
   margin-top: 1em;
   font-size: 1.25em;
 }
-.invoice-paper section {
+.invoice-paper .paper-region:not(.paper-work-region) {
   border-top: 1px solid var(--line);
   padding-top: 1.2em;
   margin-top: 1.6em;
 }
-.invoice-paper section :is(h3, p) {
+.invoice-paper .paper-region :is(h3, p) {
   color: inherit;
   font-size: 1em;
   letter-spacing: normal;
@@ -189,10 +189,161 @@
     orphans: 3;
     widows: 3;
   }
-  .invoice-paper :is(header, dl, tr, .invoice-total, section) {
+  .invoice-paper :is(header, dl, tr, .invoice-total, .paper-note-region, .paper-payment) {
     break-inside: avoid;
   }
   .invoice-paper :is(tbody tr:last-child, table, h3) {
     break-after: avoid;
+  }
+}
+
+.invoice-paper .paper-payment {
+  margin-top: 0.6em;
+  color: var(--provider-accent, var(--ink));
+}
+.invoice-paper .paper-payment a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 0.16em;
+}
+.paper-payment + .paper-payment {
+  margin-top: 1em;
+}
+.paper-address {
+  display: block;
+  width: 100%;
+  text-align: left;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  font-weight: inherit;
+  padding: 0;
+  white-space: pre-wrap;
+}
+.paper-address > span {
+  display: block;
+  font-weight: 400;
+  color: var(--muted);
+  margin-top: 0.25em;
+}
+@media screen {
+  .invoice-paper [data-document-block],
+  .invoice-paper [data-payment-block],
+  .invoice-paper .paper-address {
+    position: relative;
+    outline: 1px dashed var(--provider-accent, var(--control-edge));
+    outline-offset: 0.48em;
+    border-radius: 3px;
+    scroll-margin-block: 35px 80px;
+  }
+  .invoice-paper [data-document-block],
+  .invoice-paper [data-payment-block] {
+    cursor: grab;
+  }
+  .invoice-paper [data-payment-block] {
+    margin: 1.3em 0.5em 0.55em;
+    outline-offset: 0.22em;
+    padding: 0.4em;
+  }
+  .invoice-paper dt:has(+ dd .paper-address) {
+    margin-bottom: 0.85em;
+  }
+  .invoice-paper [data-document-block] + [data-document-block] {
+    margin-top: 2.3em;
+  }
+  .invoice-paper .paper-region[data-document-block] {
+    border: 0;
+    padding: 0.45em;
+  }
+  .invoice-paper
+    :is([data-document-block], [data-payment-block], .paper-address):is(:hover, :focus-within, [data-dropping]) {
+    outline-style: solid;
+    outline-color: var(--provider-accent, var(--accent));
+    background-color: var(--bg);
+  }
+  .invoice-paper [data-dropping] {
+    outline-width: 2px;
+  }
+  .invoice-paper .paper-tools,
+  .invoice-paper .paper-edit {
+    position: absolute;
+    z-index: 1;
+    top: -14px;
+    right: 0;
+    display: flex;
+    align-items: center;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    color: var(--accent);
+    background: var(--card);
+    opacity: 0;
+  }
+  .invoice-paper .paper-edit {
+    right: auto;
+    left: 0;
+  }
+  .invoice-paper .paper-tools button,
+  .invoice-paper button.paper-edit,
+  .invoice-paper .paper-add {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    justify-content: center;
+    padding: 3px;
+    min-width: 24px;
+    min-height: 24px;
+    border-radius: 6px;
+    font-size: inherit;
+  }
+  .invoice-paper .paper-tools button,
+  .invoice-paper .paper-add {
+    border: none;
+    background-color: transparent;
+  }
+  .invoice-paper .paper-tools button:hover,
+  .invoice-paper .paper-add:hover {
+    background: var(--soft);
+  }
+  .invoice-paper :is(.paper-region, .paper-payment):is(:hover, :focus-within) > :is(.paper-tools, .paper-edit) {
+    opacity: 1;
+  }
+  .note-edit {
+    display: grid;
+    gap: 5px;
+    font-size: max(12px, 1em);
+    cursor: text;
+  }
+  .note-edit textarea {
+    padding: 6px;
+    border-radius: 6px;
+    resize: vertical;
+    background: var(--card);
+  }
+  .note-edit button {
+    justify-self: end;
+    padding: 4px 10px;
+  }
+  @media (hover: none) {
+    .invoice-paper [data-document-block],
+    .invoice-paper [data-payment-block] {
+      padding-top: 28px;
+    }
+    .invoice-paper .paper-tools,
+    .invoice-paper .paper-edit {
+      opacity: 1;
+      top: 0;
+    }
+  }
+}
+@media print {
+  .invoice-paper :is(.paper-tools, .paper-control, [data-empty], .ui-tooltip) {
+    display: none !important;
+  }
+  .invoice-paper .paper-note[hidden] {
+    display: block;
+  }
+  .invoice-paper .paper-address {
+    display: block !important;
+    appearance: none;
   }
 }

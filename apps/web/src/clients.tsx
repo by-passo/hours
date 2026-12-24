@@ -1,5 +1,4 @@
 import { component$, useSignal, useVisibleTask$ } from "@qwik.dev/core";
-import { formatBillingAddress, type BillingAddress } from "../../../packages/contracts/address.ts";
 import { currency, type Client, type Currency, type Workspace } from "../../../packages/contracts/index.ts";
 import { commonSchedule, periodOf } from "../../../packages/billing/calendar.ts";
 import { estimateWork } from "../../../packages/billing/index.ts";
@@ -11,7 +10,7 @@ import { Select } from "../../../packages/ui/select.tsx";
 import { Tooltip } from "../../../packages/ui/tooltip.tsx";
 import { workByClient } from "./invoice-overview.ts";
 import { periodUnit } from "./period-labels.ts";
-import { BillingAddressFields } from "./billing-address.tsx";
+import { BillingAddressFields, readAddress } from "./billing-address.tsx";
 import "./clients.css";
 
 type Props = {
@@ -100,20 +99,8 @@ const ClientEditor = component$(({ client, defaultCurrency, send, close$ }: Edit
         if (saving.value) return;
         const optional = (key: string) => field(data, key).trim() || undefined;
         const selected = data.getAll("methods").map(String);
-        const country = optional("country");
-        const structured = field(data, "addressMode") === "structured";
-        const billingAddress: BillingAddress | undefined = structured
-          ? {
-              street: field(data, "street"),
-              unit: field(data, "unit"),
-              district: field(data, "district"),
-              city: field(data, "city"),
-              region: field(data, "region"),
-              postalCode: field(data, "postalCode")
-            }
-          : undefined;
-        const address = billingAddress ? formatBillingAddress(billingAddress, country) : field(data, "address").trim();
-        if (structured && client?.address && !address && !confirm("Clear the existing billing address?")) return;
+        const { country, billingAddress, address } = readAddress(data);
+        if (billingAddress && client?.address && !address && !confirm("Clear the existing billing address?")) return;
         const input = {
           ...(client && { id: client.id, revision: client.revision ?? 0 }),
           name: field(data, "name").trim(),
@@ -193,7 +180,7 @@ const ClientEditor = component$(({ client, defaultCurrency, send, close$ }: Edit
           />
           {due.value === "custom" && (
             <label>
-              Days from draft creation
+              Days from issue date
               <input
                 type="number"
                 min="0"
@@ -204,7 +191,7 @@ const ClientEditor = component$(({ client, defaultCurrency, send, close$ }: Edit
               />
             </label>
           )}
-          <small>Counts from the day you start a draft. You can change the due date before issuing.</small>
+          <small>Counts from the issue date. You can change the due date before issuing.</small>
         </div>
       </fieldset>
       <BillingAddressFields client={client} disabled={saving.value} />
@@ -299,8 +286,7 @@ export const Clients = component$(
             const projects = w.projects.filter((p) => p.client === id);
             const preferences = [
               client.language,
-              terms !== undefined &&
-                (terms === 0 ? "Due the day a draft is started" : `Due ${terms} days after draft creation`),
+              terms !== undefined && (terms === 0 ? "Due on the issue date" : `Due ${terms} days after issue`),
               methods?.join(", ") || "Set methods per invoice"
             ];
             return (

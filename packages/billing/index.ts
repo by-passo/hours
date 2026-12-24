@@ -8,7 +8,11 @@ import {
   type InvoiceDraft
 } from "../contracts/index.ts";
 import { localDay } from "../tracking/index.ts";
-import { containsPortalLink } from "./instructions.ts";
+import { lineAmount } from "./amount.ts";
+import { checkDisplay } from "./presentation.ts";
+import { containsPortalLink, hasPaymentInstructions } from "./instructions.ts";
+
+export { lineAmount } from "./amount.ts";
 
 export function invoicePrefix(name: string, current: Workspace["issuer"]) {
   // A time zone change alone must not replace a previously chosen prefix.
@@ -22,12 +26,6 @@ export function invoicePrefix(name: string, current: Workspace["issuer"]) {
       .replace(/[^A-Z0-9]/g, "")
       .slice(0, 15) || "INV"
   );
-}
-
-export function lineAmount(seconds: number, price: number) {
-  const cents = Number((BigInt(seconds) * BigInt(price) + 1800n) / 3600n);
-  requireValid(Number.isSafeInteger(cents), "Amount too large.");
-  return cents;
 }
 
 // A single client's completed work. As on a draft with one public
@@ -62,7 +60,7 @@ export function inPeriod(e: Entry, zone: string, from: string, through: string) 
 // work. Group only identical public lines; private memos never supply defaults.
 export function draftTotals(w: Workspace, input: InvoiceDraft) {
   const groups = new Map<string, { description: string; price: number; seconds: number; entryIds: string[] }>();
-  const ids = new Set<string>();
+  const ids = new Map<string, { seconds: number }>();
   const { from, through } = input;
   requireValid((!from && !through) || (from && through && from <= through), "Check the service dates.");
   for (const source of input.entries) {
@@ -86,8 +84,9 @@ export function draftTotals(w: Workspace, input: InvoiceDraft) {
     group.seconds += e.end - e.start;
     group.entryIds.push(e.id);
     groups.set(key, group);
-    ids.add(e.id);
+    ids.set(e.id, { seconds: e.end - e.start });
   }
+  checkDisplay(input.display, ids);
   const lines = Array.from(groups.values(), (line) => ({ ...line, amount: lineAmount(line.seconds, line.price) })).sort(
     (a, b) => b.seconds - a.seconds
   );
@@ -100,9 +99,10 @@ export function draftAction(i: Invoice, clientAddress: string, today: string) {
   if (i.number) return;
   if (!i.description) return "Add description";
   if (!(i.address ?? clientAddress)) return "Add address";
-  if (!i.instructions) return "Set payment";
+  if (!hasPaymentInstructions(i)) return "Set payment";
   if (i.checkLinks) return "Review links";
-  if (i.due < today) return "Update due date";
+  if (i.issueDate && i.issueDate > today) return "Review issue date";
+  if (i.due < (i.issueDate ?? today)) return "Update due date";
 }
 
 function saveDraft(w: Workspace, input: InvoiceDraft, today: string) {
@@ -213,7 +213,8 @@ export function billing(w: Workspace, c: Command, now: number) {
         ),
       "The reserved work has changed. Review this draft."
     );
-    const next = nextNumber(w, today);
+    const issued = invoice.issueDate ?? today;
+    const next = nextNumber(w, issued);
     requireValid(
       !c.input.expectedNumber || c.input.expectedNumber === next.number,
       "The next invoice number changed. Refresh and review before issuing."
@@ -225,7 +226,12 @@ export function billing(w: Workspace, c: Command, now: number) {
     w.counters[next.month] = next.sequence;
     invoice.number = next.number;
     delete invoice.descriptionParts;
-    Object.assign(invoice, { issued: today, issuer: w.issuer.name, recipient: client.name, address });
+    delete invoice.issueDate;
+    // Optional working copy fields may be hidden by the owner. Retain only
+    // the captions that actually appeared in the reviewed document.
+    if (invoice.display)
+      invoice.display.rows = invoice.display.rows.map(({ id, seconds, label }) => ({ id, seconds, label }));
+    Object.assign(invoice, { issued, issuer: w.issuer.name, recipient: client.name, address });
   }
   const { id, number, balance, currency, total } = invoice;
   return { id, number, balance, currency, total, revision: ++invoice.revision };

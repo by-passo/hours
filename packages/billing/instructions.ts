@@ -1,22 +1,26 @@
 import type { Invoice, InvoiceDraft } from "../contracts/index.ts";
-
-// A portal bookmark is an access credential for a client, not a link to
-// one bill. Never turn it into a public payment or time-report link.
-export const hasPortalCredential = (text: string) => /\/portal\/?(?:\?[^\s#]*)?#\S/i.test(text);
+import { hasPortalCredential } from "../contracts/invoice.ts";
+export { invoiceLink, hasPortalCredential } from "../contracts/invoice.ts";
 
 export function containsPortalLink(invoice: Invoice | InvoiceDraft) {
   const lines = "entries" in invoice ? invoice.entries : invoice.lines;
   return (
     hasPortalCredential(invoice.instructions) ||
     hasPortalCredential(invoice.note ?? "") ||
+    hasPortalCredential(invoice.address ?? "") ||
+    hasPortalCredential(invoice.issuerDetails ?? "") ||
     hasPortalCredential(invoice.description) ||
     lines.some((line) => hasPortalCredential(line.description ?? "")) ||
-    !!invoice.descriptionParts?.some((part) => typeof part === "string" && hasPortalCredential(part))
+    !!invoice.descriptionParts?.some((part) => typeof part === "string" && hasPortalCredential(part)) ||
+    !!invoice.display?.rows.some((row) =>
+      [row.label, row.description ?? "", row.tags ?? ""].some(hasPortalCredential)
+    ) ||
+    !!invoice.paymentLinks?.some((link) => [link.provider, link.url, link.template].some(hasPortalCredential))
   );
 }
 
-export function invoiceLink(text: string) {
-  if (!/^https:\/\/[^\s\\]+$/i.test(text) || !URL.canParse(text)) return false;
-  const url = new URL(text);
-  return !url.username && !url.password && !hasPortalCredential(url.href);
+export function hasPaymentInstructions(invoice: Pick<Invoice, "instructions" | "paymentLinks">) {
+  return (
+    !!invoice.instructions || !!invoice.paymentLinks?.some((link) => link.kind === "payment" || link.kind === "pix")
+  );
 }

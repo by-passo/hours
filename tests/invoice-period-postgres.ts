@@ -24,6 +24,7 @@ try {
       price: 6000
     });
     await send("set_issuer", { name: "Test", zone: "UTC" });
+    await send("set_billing_address", { revision: 0, address: "Studio" });
     const start = Date.parse("2024-01-07T23:50:00Z") / 1000;
     const end = Date.parse("2024-01-08T00:20:00Z") / 1000;
     await send("add_entry", {
@@ -40,7 +41,18 @@ try {
       address: "Office",
       description: "Work",
       due: "2099-01-01",
-      instructions: "Transfer",
+      issuerDetails: w.billingProfile?.address,
+      issueDate: "2024-01-09",
+      instructions: "",
+      paymentLinks: [
+        {
+          kind: "payment",
+          provider: "Example",
+          url: "https://pay.example.test/one",
+          template: "Pay with Example\n{link}",
+          color: "#ad377a"
+        }
+      ],
       entries: [{ id: entry.id, revision: entry.revision, description: "Work" }]
     };
     await assert.rejects(
@@ -68,7 +80,10 @@ try {
       number?: string;
     };
     assert.equal(issued.total, 3000);
-    assert.ok(issued.number);
+    assert.equal(issued.number, "TEST-2024-01-001");
+    const stored = await load(query, owner, async () => true);
+    assert.equal(stored.invoices[0].issuerDetails, "Studio");
+    assert.deepEqual(stored.invoices[0].paymentLinks, base.paymentLinks);
     assert.deepEqual([w.entries[0].start, w.entries[0].end], [start, end]);
     throw rollback;
   });

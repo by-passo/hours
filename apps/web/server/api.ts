@@ -11,6 +11,7 @@ import { weekStart } from "../../../packages/billing/calendar.ts";
 import { challengePattern } from "../../../packages/contracts/extension.ts";
 import { digest } from "../../../packages/contracts/digest.ts";
 import { handleMcp, tools } from "../../../packages/mcp/index.ts";
+import { paymentIcon } from "./payment-icon.ts";
 import { deleteAccount, load, execute, type Database, type Query } from "./service.ts";
 
 export interface Config {
@@ -129,6 +130,7 @@ export async function api(req: Request, db: Database, config: Config): Promise<R
     rpcId = body.id;
     if (account) {
       const { id: owner, email } = account;
+      if (body.action === "payment_icon") return Response.json({ icon: await paymentIcon(body.input, fetch) });
       if (body.action === "restore_workspace")
         requireValid(token && email, "Sign in to restore a workspace. Shared local mode is not private.");
       return await db(async (q) => {

@@ -14,6 +14,8 @@ export { default as Check } from "@phosphor-icons/core/regular/check.svg?inline"
 export { default as Clock } from "@phosphor-icons/core/duotone/clock-duotone.svg?inline";
 export { default as Copy } from "@phosphor-icons/core/duotone/copy-duotone.svg?inline";
 export { default as CurrencyDollar } from "@phosphor-icons/core/duotone/currency-dollar-duotone.svg?inline";
+export { default as DotsSixVertical } from "@phosphor-icons/core/duotone/dots-six-vertical-duotone.svg?inline";
+export { default as Eye } from "@phosphor-icons/core/duotone/eye-duotone.svg?inline";
 export { default as FileArrowUp } from "@phosphor-icons/core/duotone/file-arrow-up-duotone.svg?inline";
 export { default as FileText } from "@phosphor-icons/core/duotone/file-text-duotone.svg?inline";
 export { default as Folder } from "@phosphor-icons/core/duotone/folder-duotone.svg?inline";

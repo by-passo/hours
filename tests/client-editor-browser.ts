@@ -206,7 +206,7 @@ try {
   assert.deepEqual(postalRequests, ["https://api.zippopotam.us/us/84047"]);
   await page.getByRole("combobox", { name: "When is payment due?" }).click();
   await page.getByRole("option", { name: "Custom…" }).click();
-  await page.getByLabel("Days from draft creation").fill("20");
+  await page.getByLabel("Days from issue date").fill("20");
   const checkboxArtwork = await page
     .locator('input[name="methods"]')
     .first()
@@ -216,13 +216,13 @@ try {
     });
   assert(checkboxArtwork.includes("M229.66"), "Checkboxes must use the regular check");
   await page.getByRole("button", { name: "Save changes" }).click();
-  await card("New client").getByText("Due 20 days after draft creation", { exact: false }).waitFor();
+  await card("New client").getByText("Due 20 days after issue", { exact: false }).waitFor();
   assert.equal(w.clients[0].address, "8160 S State St\nMidvale, UT 84047-1234\nUnited States");
   assert.equal(w.clients[0].billingAddress?.postalCode, "84047-1234");
   await page.reload();
   await card("New client").getByRole("button", { name: "Edit New client" }).click();
   assert.equal(await street.inputValue(), "8160 S State St");
-  assert.equal(await page.getByLabel("Days from draft creation").inputValue(), "20");
+  assert.equal(await page.getByLabel("Days from issue date").inputValue(), "20");
   await page.getByLabel("City", { exact: true }).fill("Owner’s city");
   await zip.fill("90210");
   await zip.press("Tab");

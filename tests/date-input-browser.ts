@@ -71,16 +71,41 @@ try {
   await page.goto(`${base}invoices`);
   await button("New invoice").click();
   const from = page.getByLabel("From", { exact: true });
-  const due = page.getByLabel("Due date");
+  const due = page.getByRole("combobox", { name: "Due date" });
+  const issue = page.getByRole("combobox", { name: "Issue date" });
+  const hints = page.locator(".invoice-date-hint time");
   const through = page.getByLabel("Through", { exact: true });
   await due.waitFor();
   assert.equal(await page.locator('input[type="date"], input[type="datetime-local"]').count(), 0);
-  assert.equal(await due.inputValue(), "02/29/2024");
-  assert.equal(await due.getAttribute("placeholder"), "MM/DD/YYYY");
+  assert.equal(await due.innerText(), "On issue date");
+  assert.equal(await hints.first().innerText(), "Thursday, Feb 29, 2024");
+  assert.equal(await hints.first().evaluate((el) => getComputedStyle(el).animationName), "none");
+  assert.equal(await from.getAttribute("placeholder"), "MM/DD/YYYY");
   assert.equal(await page.getByText("MM/DD/YYYY", { exact: true }).count(), 0);
-  assert(!(await due.evaluate((el) => el.matches(":placeholder-shown"))));
   assert.equal(await from.inputValue(), "02/26/2024");
-  await button("Choose due date").press("Enter");
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await due.click();
+  await page.getByRole("option", { name: "10 days from today" }).click();
+  await issue.click();
+  await page.getByRole("option", { name: "Yesterday" }).click();
+  await page.locator('.invoice-date-hint time[datetime="2024-03-09"]').waitFor();
+  assert.equal(await hints.first().evaluate((el) => getComputedStyle(el).animationName), "date-arrive");
+  assert.equal(
+    await page
+      .locator(".invoice-date-hint small > span")
+      .first()
+      .evaluate((el) => getComputedStyle(el).animationName),
+    "date-leave"
+  );
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await issue.click();
+  await page.getByRole("option", { name: "Custom date…" }).click();
+  await cell("Thursday, February 29, 2024").click();
+  await page.locator('.invoice-date-hint time[datetime="2024-03-10"]').waitFor();
+  await due.click();
+  await page.getByRole("option", { name: "On issue date" }).click();
+  await due.click();
+  await page.getByRole("option", { name: "Custom date…" }).click();
   assert(await grid.evaluate((el) => document.activeElement === el));
   assert.equal(await cell("Thursday, February 29, 2024").getAttribute("aria-current"), "date");
   assert(await cell("Wednesday, February 28, 2024").isDisabled());
@@ -88,22 +113,21 @@ try {
   await grid.press("ArrowLeft");
   await grid.press("PageDown");
   await grid.press("Enter");
-  assert.equal(await due.inputValue(), "03/29/2024");
+  await page.locator('.invoice-date-hint time[datetime="2024-03-29"]').waitFor();
   assert(await button("Choose due date").evaluate((el) => document.activeElement === el));
-  await due.fill("02/30/2024");
-  assert(!(await valid(due)));
-  await due.fill("2024-02-28");
-  assert(!(await valid(due)));
-  await due.fill("");
-  assert(await due.evaluate((el) => el.matches(":placeholder-shown")));
-  assert(!(await valid(due)));
-  await due.pressSequentially("3/31/2024", { delay: 20 });
-  assert(await valid(due));
-  await due.press("Alt+ArrowDown");
+  await from.fill("02/30/2024");
+  assert(!(await valid(from)));
+  await from.fill("");
+  assert(await from.evaluate((el) => el.matches(":placeholder-shown")));
+  await from.pressSequentially("2/26/2024", { delay: 20 });
+  assert(await valid(from));
+  await button("Choose due date").click();
+  await cell("Sunday, March 31, 2024").click();
+  await button("Choose due date").click();
   assert.equal(await cell("Sunday, March 31, 2024").getAttribute("aria-selected"), "true");
   await grid.press("PageDown");
   await grid.press("Space");
-  assert.equal(await due.inputValue(), "04/30/2024");
+  await page.locator('.invoice-date-hint time[datetime="2024-04-30"]').waitFor();
 
   await from.fill("Dec 7, 2023");
   await button("Choose from").click();
@@ -116,10 +140,14 @@ try {
   assert.equal(await from.inputValue(), "02/26/2024");
 
   const excluded = page.getByRole("checkbox", { name: /Include .*Design/ });
+  await button("Review entries").click();
   await excluded.uncheck();
+  await button("Done").click();
   await through.selectText();
   await through.pressSequentially("2024-02-29", { delay: 20 });
+  await button("Review entries").click();
   assert(!(await excluded.isChecked()), "Partial typed dates must not reselect excluded work");
+  await button("Done").click();
   await page.getByText("Draft saved", { exact: true }).waitFor();
   assert.equal(current.invoices[0].due, "2024-04-30");
   await through.fill("2024-03-01");
@@ -142,7 +170,7 @@ try {
     await grid.press("Escape");
     assert.equal(await through.inputValue(), "02/29/2024");
   }
-  await button("Add instructions").click();
+  await button("Pix link").click();
   const rateDate = page.getByLabel("Rate date");
   await rateDate.fill("2024-03-01");
   assert(!(await valid(rateDate)));
@@ -165,14 +193,14 @@ try {
   await cell("Thursday, February 29, 2024").click();
   assert.equal((await data("Rate date")).date, "2024-02-29");
   await button("Cancel").click();
-  await button("Add instructions").click();
+  await button("Pix link").click();
   assert.equal(await rateDate.inputValue(), "");
   assert.equal((await data("Rate date")).date, "");
   assert(await valid(rateDate));
   await button("Cancel").click();
 
   await page.setViewportSize({ width: 1200, height: 800 });
-  await page.getByLabel("Payment instructions").fill("Transfer");
+  await page.getByLabel("Payment instructions", { exact: true }).fill("Transfer");
   page.once("dialog", (dialog) => dialog.accept());
   await button("Create invoice").click();
   await page.getByText("Record payment", { exact: true }).click();

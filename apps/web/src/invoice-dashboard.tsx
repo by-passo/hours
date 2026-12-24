@@ -7,6 +7,8 @@ import { ImportButton } from "./import-data.tsx";
 import { EmptyState, SegmentedTabs, StatusPill } from "../../../packages/ui/primitives.tsx";
 import { Tooltip } from "../../../packages/ui/tooltip.tsx";
 import { Select } from "../../../packages/ui/select.tsx";
+import { InvoiceSetup } from "./invoice-address.tsx";
+import type { Send } from "../../../packages/ui/common.tsx";
 import { PerspectiveHeader, type PerspectiveProps } from "./perspective-header.tsx";
 import { allPerspective } from "./perspective.ts";
 import {
@@ -191,6 +193,7 @@ function friendlyDate(date: string, today: string) {
 
 const pageSize = 6;
 type DashboardProps = PerspectiveProps & {
+  send: Send;
   today: string;
   filters: Signal<InvoiceFilters>;
   available: ReturnType<typeof availableWork>;
@@ -231,6 +234,7 @@ export const InvoiceDashboard = component$((props: DashboardProps) => {
           New invoice
         </button>
       </PerspectiveHeader>
+      <InvoiceSetup w={w} client={client} send={props.send} />
       {project && (
         <p class="invoice-perspective-note">
           Showing whole invoices that include this project; they may also include other projects.

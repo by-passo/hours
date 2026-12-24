@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { billingAddress } from "./address.ts";
+import { invoiceDisplay, paymentLink, documentOrder } from "./invoice.ts";
 import { onboardingContext } from "./onboarding.ts";
 
 const text = z.string().trim().min(1).max(300);
@@ -179,7 +180,12 @@ const commands = {
     // While editing, the private draft can precede its public copy and payment details.
     description: z.string().trim().max(300),
     descriptionParts: z.array(descriptionPart).max(300).optional(),
+    display: invoiceDisplay.optional(),
+    order: documentOrder.optional(),
+    issueDate: z.iso.date().optional(),
     due: z.iso.date(),
+    paymentLinks: z.array(paymentLink).max(12).optional(),
+    instructionIndex: z.int().min(0).max(12).optional(),
     instructions: z.string().trim().max(instructionLimit),
     instructionLanguage: z.enum(["en", "pt"]).optional(),
     checkLinks: z.literal(true).optional(),
@@ -204,6 +210,12 @@ const commands = {
     currency: z.string().length(3)
   }),
   set_theme: theme,
+  set_billing_address: z.strictObject({
+    revision: count,
+    address: z.string().trim().max(500),
+    billingAddress: billingAddress.optional(),
+    country: text.optional()
+  }),
   set_issuer: z.strictObject({
     name: text,
     prefix: z
@@ -251,6 +263,7 @@ export const workspaceData = z.strictObject({
   profile: setup.pick({ name: true, currency: true, context: true }).optional(),
   // Workspaces saved before setup was editable start at revision zero.
   setupRevision: count.optional(),
+  billingProfile: commands.set_billing_address.optional(),
   issuer: z.union([
     commands.set_issuer.required(),
     z.strictObject({ name: z.literal(""), prefix: z.literal(""), zone: text })
