@@ -79,7 +79,8 @@ export const SearchPicker = component$(
             }
           }}
           onToggle$={(_, el) => {
-            if (el.matches(":popover-open")) search.value?.focus({ preventScroll: true });
+            // Native autofocus runs before toggle. Don't take focus back from the Add action.
+            if (el.matches(":popover-open:not(:focus-within)")) search.value?.focus({ preventScroll: true });
           }}
         >
           <div class="picker-search">

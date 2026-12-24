@@ -302,6 +302,20 @@ try {
   await choose("client", "Personal");
   await button("Monday, 00:05:00").waitFor();
 
+  // Move focus in the same turn as opening, before the browser delivers
+  // the popover's deferred toggle event. It must not undo the user's Tab.
+  const addClient = button("Add client");
+  await clientButton().evaluate(async (trigger: HTMLButtonElement) => {
+    const picker = trigger.popoverTargetElement!;
+    const opened = new Promise<void>((resolve) => picker.addEventListener("toggle", () => resolve(), { once: true }));
+    trigger.click();
+    picker.querySelector<HTMLButtonElement>(".picker-add")!.focus();
+    await opened;
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+  });
+  assert(await addClient.evaluate((el) => el === document.activeElement));
+  await addClient.press("Escape");
+
   // The action stays after the results, remains available during a search,
   // and is reachable from the search box with the keyboard.
   await clientButton().click();
@@ -309,7 +323,6 @@ try {
   await clientSearch.fill("missing");
   await page.getByText("No matching clients.").waitFor();
   await clientSearch.press("Tab");
-  const addClient = button("Add client");
   assert(await addClient.evaluate((el) => el === document.activeElement));
   await addClient.press("Shift+Tab");
   assert(await clientSearch.evaluate((el) => el === document.activeElement));
