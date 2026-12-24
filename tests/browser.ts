@@ -36,7 +36,8 @@ const id = createHash("sha256")
   .slice(0, 32)
   .replace(/./g, (c) => String.fromCharCode(97 + parseInt(c, 16)));
 const browser = await chromium.launchPersistentContext("", {
-  executablePath: process.env.CHROMIUM_PATH ?? chromium.executablePath(),
+  channel: "chromium",
+  executablePath: process.env.CHROMIUM_PATH,
   locale: "en-US",
   timezoneId: "Europe/London",
   args: [`--disable-extensions-except=${path}`, `--load-extension=${path}`]

@@ -442,6 +442,8 @@ const id = createHash("sha256")
   .slice(0, 32)
   .replace(/./g, (c) => String.fromCharCode(97 + parseInt(c, 16)));
 const popupBrowser = await chromium.launchPersistentContext("", {
+  // The native side panel requires full Chromium, not Playwright's headless shell.
+  channel: "chromium",
   executablePath: process.env.CHROMIUM_PATH,
   // Test-only CDP action emulation, in a disposable browser profile.
   args: [
