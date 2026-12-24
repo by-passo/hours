@@ -18,6 +18,7 @@ jobs:
     with:
       target: preview
       domain: ${{ vars.PREVIEW_DOMAIN }}
+      project: ${{ vars.PREVIEW_SUPABASE_PROJECT_REF }}
       supabase-url: ${{ vars.PREVIEW_SUPABASE_URL }}
       supabase-key: ${{ vars.PREVIEW_SUPABASE_PUBLISHABLE_KEY }}
       umami-url: ${{ vars.PREVIEW_UMAMI_URL }}
@@ -27,6 +28,7 @@ jobs:
   release:
     name: Release preview
     needs: validation
+    if: needs.validation.outputs.artifact-id != ''
     uses: ./.github/workflows/release.yml
     with:
       target: preview

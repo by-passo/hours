@@ -131,7 +131,7 @@ Use [Supabase Studio](http://127.0.0.1:55423) to inspect Auth and the private `h
 
 The web bundle, API, portal and MCP are served on a single Cloudflare Worker custom domain. Cloudflare manages the DNS record and certificate when deploying to an existing active zone. The deploy command does not register or transfer a domain. The database and authentication provider are Supabase, not part of the Worker deployment.
 
-The intended deployment path is PR → `main` for **preview**, then PR → `production` for **production**. GitHub Actions validates each change and deploys separate Cloudflare Workers and Supabase projects. See [CI and deployment](docs/ci-cd.md) for required variables, environment secrets, branch protection and first-release prerequisites. The workflow and hosted setup have not yet been run.
+The intended deployment path is PR → `main` for **preview**, then PR → `production` for **production**. GitHub Actions validates each change and deploys separate Cloudflare Workers and Supabase projects. Until the preview backend is configured, pushes to `main` run validation only and report **Preview not deployed**. See [CI and deployment](docs/ci-cd.md) for required variables, environment secrets, branch protection and first-release prerequisites.
 
 The workspace and side panel bundle [Bricolage Grotesque and Phosphor icons](THIRD_PARTY_NOTICES.md) locally. Only the Latin variable WOFF2 is preloaded; other character sets load as needed. Import individual SVGs via `packages/ui/icon.tsx` rather than loading an icon font or CDN. Only fingerprinted `/assets/` files get the long-lived cache policy.
 
