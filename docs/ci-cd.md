@@ -5,10 +5,12 @@ The intended promotion path is a feature branch → pull request → `main` (**p
 | Workflow                | Trigger                        | Behavior                                                                                                              |
 | ----------------------- | ------------------------------ | --------------------------------------------------------------------------------------------------------------------- |
 | Pull Request Validation | PR into `main` or `production` | Runs the reusable checks with non-secret placeholder configuration. It does not deploy or receive deployment secrets. |
-| Deploy Preview          | Push to `main`                 | Runs the checks with preview public configuration, then migrates and deploys preview.                                 |
+| Deploy Preview          | Push to `main`                 | Runs validation only until a preview backend is configured. Then validates, migrates and deploys preview.             |
 | Deploy Production       | Push to `production`           | Runs the checks with production public configuration, then migrates and deploys production.                           |
 
 Validation runs formatting, lint and types; unit and service tests; the local Supabase/Chromium cross-app journey and focused browser checks; and the web and extension builds. The built Worker and web assets also run locally in Chromium with a synthetic unauthenticated API check. A single **All checks** job fails unless every validation job succeeds.
+
+**Before preview setup:** When all three `PREVIEW_SUPABASE_*` variables are unset, `main` runs the same checks as a PR, even if `PREVIEW_DOMAIN` is set. The run summary says **Preview not deployed** and lists the missing settings. This build uses test values, never uploads a release artifact and cannot run migrations or deploy. Once any preview backend variable is set, the domain and all three variables are required. `production` always requires its real settings. Missing credentials, mismatched projects and failed checks block release.
 
 For a branch release, the target-specific web and Worker build is uploaded with its commit, public build configuration and file checksums. The release verifies these before applying migrations and deploys the verified Worker bundle and web assets without rebuilding them. This is not a hosted integration test: hosted Auth, email, DNS, database connectivity, MCP and portal behavior still require a separately approved rehearsal.
 

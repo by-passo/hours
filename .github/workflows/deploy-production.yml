@@ -18,6 +18,7 @@ jobs:
     with:
       target: production
       domain: ${{ vars.PRODUCTION_DOMAIN }}
+      project: ${{ vars.PRODUCTION_SUPABASE_PROJECT_REF }}
       supabase-url: ${{ vars.PRODUCTION_SUPABASE_URL }}
       supabase-key: ${{ vars.PRODUCTION_SUPABASE_PUBLISHABLE_KEY }}
       umami-url: ${{ vars.PRODUCTION_UMAMI_URL }}
@@ -27,6 +28,7 @@ jobs:
   release:
     name: Release production
     needs: validation
+    if: needs.validation.outputs.artifact-id != ''
     uses: ./.github/workflows/release.yml
     with:
       target: production

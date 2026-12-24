@@ -7,13 +7,12 @@ on:
         required: true
         type: string
       domain:
-        required: true
+        type: string
+      project:
         type: string
       supabase-url:
-        required: true
         type: string
       supabase-key:
-        required: true
         type: string
       umami-url:
         type: string
@@ -24,6 +23,10 @@ on:
       upload-artifact:
         required: true
         type: boolean
+    outputs:
+      artifact-id:
+        description: Only a tested release build produces a deployable artifact.
+        value: ${{ jobs.build.outputs.artifact-id }}
 
 permissions:
   contents: read
@@ -73,7 +76,10 @@ jobs:
     name: Build and package Worker
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
     env:
+      TARGET: ${{ inputs.target }}
       HOURS_DOMAIN: ${{ inputs.domain }}
       VITE_SUPABASE_URL: ${{ inputs.supabase-url }}
       VITE_SUPABASE_PUBLISHABLE_KEY: ${{ inputs.supabase-key }}
@@ -82,29 +88,28 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-workspace
+      - name: Check public build configuration
+        id: config
+        env:
+          BUILD_TARGET: ${{ inputs.upload-artifact && inputs.target || 'pr' }}
+          SUPABASE_PROJECT_REF: ${{ inputs.project }}
+        run: node deploy/prepare-build.ts "$BUILD_TARGET"
       - name: Build web and extension
         run: pnpm build
       - name: Bundle the Worker without deploying
-        env:
-          TARGET: ${{ inputs.target }}
         run: pnpm run deploy --env "$TARGET" --dry-run --prebuilt --outdir .ci-build/worker
       - name: Validate the prebuilt Worker
-        env:
-          TARGET: ${{ inputs.target }}
         run: pnpm run deploy --env "$TARGET" --dry-run --prebuilt --bundle .ci-build/worker/worker.js
       - name: Install Chromium for the built Worker
         run: pnpm exec playwright install --with-deps chromium
       - name: Smoke test the built Worker and web assets
-        env:
-          TARGET: ${{ inputs.target }}
         run: node tests/worker-build-smoke.ts "$TARGET"
       - name: Record target, commit and artifact checksums
-        if: inputs.upload-artifact
-        env:
-          TARGET: ${{ inputs.target }}
+        if: steps.config.outputs.release == 'true'
         run: node deploy/artifact.ts write "$TARGET" "$GITHUB_SHA"
       - name: Upload tested deployment artifact
-        if: inputs.upload-artifact
+        id: upload
+        if: steps.config.outputs.release == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: hours-${{ inputs.target }}-${{ github.sha }}
