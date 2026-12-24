@@ -1,0 +1,53 @@
+.settings {
+  max-width: 960px;
+  gap: 18px;
+}
+.profile-settings {
+  max-width: 760px;
+  overflow-wrap: anywhere;
+}
+.profile-settings h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 17px;
+}
+.profile-settings summary {
+  cursor: pointer;
+  font-weight: 550;
+}
+.profile-settings summary ~ small {
+  margin-top: 6px;
+}
+.profile-settings .ph {
+  color: var(--accent);
+}
+.profile-settings p {
+  font-size: 13px;
+  line-height: 1.55;
+}
+.profile-settings :is(h2, strong) + p {
+  margin-top: 5px;
+}
+.profile-setup {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+.profile-delete {
+  --danger: light-dark(#973135, #ffb9ac);
+}
+.profile-delete :is(h2, .ph, .danger) {
+  color: var(--danger);
+}
+.profile-delete .danger {
+  align-self: flex-start;
+  border-color: currentColor;
+}
+.profile-delete .danger:hover,
+.profile-delete form .danger {
+  background: var(--danger);
+  color: var(--card);
+}
+.profile-delete form {
+  max-width: 500px;
+}

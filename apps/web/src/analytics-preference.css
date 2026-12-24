@@ -1,0 +1,8 @@
+.analytics-preference {
+  display: grid;
+  gap: 6px;
+}
+.analytics-preference label.row {
+  justify-content: flex-start;
+  flex-wrap: nowrap;
+}

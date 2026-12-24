@@ -1,0 +1,137 @@
+name: Reusable Validation
+
+on:
+  workflow_call:
+    inputs:
+      target:
+        required: true
+        type: string
+      domain:
+        required: true
+        type: string
+      supabase-url:
+        required: true
+        type: string
+      supabase-key:
+        required: true
+        type: string
+      umami-url:
+        type: string
+        default: ""
+      umami-website-id:
+        type: string
+        default: ""
+      upload-artifact:
+        required: true
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    name: Quality and types
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-workspace
+      - run: pnpm check
+
+  unit:
+    name: Unit and service tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-workspace
+      - run: pnpm test
+
+  browser:
+    name: Browser and local Postgres journeys
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-workspace
+      - name: Install Chromium and system dependencies
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Cross-app browser journey
+        run: pnpm test:browser
+      - name: Check additional browser journeys
+        run: |
+          node tests/perspective-browser.ts
+          node tests/reports-browser.ts
+          node tests/onboarding-browser.ts
+          node tests/otp-email-browser.ts
+          node tests/invoice-period-browser.ts
+          node tests/client-editor-browser.ts
+      - name: Check invoice boundary against local Postgres
+        run: node tests/invoice-period-postgres.ts
+
+  build:
+    name: Build and package Worker
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      HOURS_DOMAIN: ${{ inputs.domain }}
+      VITE_SUPABASE_URL: ${{ inputs.supabase-url }}
+      VITE_SUPABASE_PUBLISHABLE_KEY: ${{ inputs.supabase-key }}
+      VITE_UMAMI_URL: ${{ inputs.umami-url }}
+      VITE_UMAMI_WEBSITE_ID: ${{ inputs.umami-website-id }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-workspace
+      - name: Build web and extension
+        run: pnpm build
+      - name: Bundle the Worker without deploying
+        env:
+          TARGET: ${{ inputs.target }}
+        run: pnpm run deploy --env "$TARGET" --dry-run --prebuilt --outdir .ci-build/worker
+      - name: Validate the prebuilt Worker
+        env:
+          TARGET: ${{ inputs.target }}
+        run: pnpm run deploy --env "$TARGET" --dry-run --prebuilt --bundle .ci-build/worker/worker.js
+      - name: Install Chromium for the built Worker
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Smoke test the built Worker and web assets
+        env:
+          TARGET: ${{ inputs.target }}
+        run: node tests/worker-build-smoke.ts "$TARGET"
+      - name: Record target, commit and artifact checksums
+        if: inputs.upload-artifact
+        env:
+          TARGET: ${{ inputs.target }}
+        run: node deploy/artifact.ts write "$TARGET" "$GITHUB_SHA"
+      - name: Upload tested deployment artifact
+        if: inputs.upload-artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: hours-${{ inputs.target }}-${{ github.sha }}
+          path: |
+            apps/web/dist/
+            .ci-build/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
+  gate:
+    name: All checks
+    if: always()
+    needs: [quality, unit, browser, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    env:
+      QUALITY: ${{ needs.quality.result }}
+      UNIT: ${{ needs.unit.result }}
+      BROWSER: ${{ needs.browser.result }}
+      BUILD: ${{ needs.build.result }}
+    steps:
+      - name: Require every validation job
+        run: |
+          for result in "$QUALITY" "$UNIT" "$BROWSER" "$BUILD"; do
+            if [ "$result" != success ]; then
+              echo "All validation jobs must succeed."
+              exit 1
+            fi
+          done

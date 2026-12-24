@@ -1,0 +1,140 @@
+.timer-empty,
+.composer {
+  border-radius: 13px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  box-shadow: 0 3px 8px #42230408;
+  font-size: 13px;
+  gap: 5px;
+}
+.composer[data-running="true"] {
+  border-color: var(--accent);
+}
+.composer:has(.timer-manual) {
+  padding-bottom: 5px;
+}
+.composer .timer-memo {
+  padding: 4px 0 6px;
+  min-height: 32px;
+  background: transparent;
+  border: none;
+  border-radius: 4px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.timer-choices,
+.timer-clock,
+.timer-project,
+.timer-rate,
+.composer button {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.timer-project,
+.timer-rate {
+  min-width: 0;
+  position: relative;
+  padding: 5px 7px;
+  font-size: 11.5px;
+  font-weight: 620;
+  min-height: 29px;
+  border-radius: 20px;
+}
+.timer-project:has(+ .timer-rate) {
+  border-radius: 16px 5px 5px 16px;
+}
+.timer-rate {
+  border-radius: 5px 16px 16px 5px;
+  background: var(--soft);
+  color: var(--accent);
+}
+.timer-project > span:not(.ui-select),
+.timer-rate > span:not(.ui-select) {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.timer-choices :is(.timer-project, .timer-rate):has(.ui-select) {
+  padding: 0;
+}
+.timer-choices .ui-select,
+.timer-choices .ui-select .select-trigger {
+  border-radius: inherit;
+  color: inherit;
+}
+.timer-choices .ui-select .select-trigger {
+  min-height: 29px;
+  padding: 5px 7px;
+  background: transparent;
+  border: 0;
+  font: inherit;
+  gap: 4px;
+}
+.timer-choices .ui-select .select-trigger:is(:focus-visible, [aria-expanded="true"]) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.composer button {
+  justify-content: center;
+  padding: 0;
+}
+.timer-billable {
+  width: 30px;
+  height: 30px;
+  margin-left: auto;
+  border-radius: 50%;
+  flex: none;
+  color: var(--muted);
+}
+.timer-billable[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.timer-clock {
+  border-top: 1px solid var(--line);
+  padding-top: 11px;
+  margin-top: 6px;
+  gap: 6px;
+  justify-content: space-between;
+  font-size: 21px;
+  font-weight: 570;
+  letter-spacing: -0.6px;
+  line-height: 1.2;
+}
+.timer-clock label {
+  font-size: 12px;
+  flex-wrap: nowrap;
+}
+.timer-clock input[type="number"] {
+  max-width: 74px;
+}
+.timer-action {
+  width: 35px;
+  height: 35px;
+  flex: none;
+  border-radius: 50%;
+}
+.composer[data-running="true"] .timer-action {
+  background: light-dark(#a71f3e, #ffac9e);
+  color: light-dark(#fff, #2a0c00);
+}
+.composer .timer-manual {
+  font-size: 11.5px;
+  min-height: 28px;
+  color: var(--muted);
+  border: 0;
+}
+@media (pointer: coarse) {
+  .composer button,
+  .timer-choices .ui-select .select-trigger,
+  .timer-project,
+  .timer-rate {
+    min-height: 44px;
+  }
+  .timer-action,
+  .timer-billable {
+    width: 44px;
+  }
+}

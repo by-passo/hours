@@ -1,0 +1,514 @@
+.project-editor {
+  max-width: 540px;
+}
+.project-editor textarea {
+  resize: vertical;
+  width: 100%;
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  font: inherit;
+  color: var(--ink);
+  background: var(--card);
+}
+.project-name {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr);
+  gap: 10px;
+}
+.project-name input[type="color"] {
+  height: 41px;
+  padding: 4px;
+  cursor: pointer;
+}
+.project-address {
+  white-space: pre-line;
+}
+.project-fields,
+.project-add-rate {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr));
+  gap: 14px;
+  align-items: end;
+}
+.project-name label,
+.project-fields label {
+  min-width: 0;
+}
+.project-add-rate {
+  grid-template-columns: minmax(0, 1fr) minmax(240px, 1fr) auto;
+}
+.projects {
+  container: projects / inline-size;
+  min-width: 0;
+}
+.project-detail-name {
+  margin: 2px 0 8px;
+  font-size: 16px;
+}
+.project-toolbar {
+  justify-content: flex-end;
+}
+.project-toolbar .ui-tabs {
+  margin-right: auto;
+}
+.project-cycle-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  min-height: 30px;
+  padding: 4px 10px;
+  border-radius: 99px;
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--ink);
+  background: color-mix(in srgb, var(--soft) var(--ui-hover), var(--card));
+}
+.project-cycle-chip .ph {
+  color: var(--muted);
+}
+.project-cycle-chip:is(:focus-visible, :active) {
+  --ui-hover: 100%;
+  border-color: var(--accent);
+}
+@media (hover: hover) and (pointer: fine) {
+  .project-cycle-chip:hover {
+    --ui-hover: 100%;
+  }
+  @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+    .project-cycle-chip:not(:active, :focus-visible) {
+      transition: --ui-hover var(--motion-feedback) var(--motion-ease);
+    }
+  }
+}
+.project-list {
+  display: grid;
+  gap: 8px;
+}
+.project-list button.project-list-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 56px;
+  padding: 12px 16px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  text-align: left;
+}
+.project-list-item > span:nth-child(2) {
+  flex: 1;
+  color: var(--muted);
+  font-size: 12px;
+}
+.project-headline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.project-range,
+.project-headline {
+  font-size: 12px;
+  color: var(--muted);
+}
+.project-overview {
+  margin: 13px 0 15px;
+  padding: 15px 16px 0;
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  background: var(--card);
+}
+.project-toolbar .ui-tabs button[aria-pressed="true"] {
+  box-shadow: 0 1px 4px #2518081c;
+}
+.project-range {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+.project-range button {
+  width: 28px;
+  min-height: 28px;
+  padding: 0;
+  border: 0;
+}
+.project-range button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.project-headline {
+  margin-top: 13px;
+  gap: 5px 9px;
+  align-items: baseline;
+}
+.project-headline strong {
+  color: var(--ink);
+  font-size: 21px;
+  letter-spacing: -0.04em;
+  font-weight: 650;
+}
+.project-chart {
+  container: project-chart / inline-size;
+  display: grid;
+  grid-template-columns: minmax(46px, max-content) minmax(0, 1fr);
+  gap: 8px;
+  margin: 18px 1px 37px 0;
+  color: var(--accent);
+  font-size: 11px;
+}
+.project-scale,
+.project-grid {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+.project-scale {
+  align-items: flex-end;
+  color: var(--muted);
+  white-space: nowrap;
+  line-height: 0;
+}
+.project-plot {
+  display: flex;
+  position: relative;
+  height: 125px;
+}
+.project-plot svg,
+.project-grid {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+.project-grid span {
+  border-top: 1px solid var(--line);
+}
+.project-plot button {
+  flex: 1;
+  position: relative;
+  border: 0;
+  border-radius: 5px;
+  padding: 0;
+  background: transparent;
+  color: var(--accent);
+}
+.project-plot button:is(:hover, :focus-visible, [aria-pressed="true"]) {
+  background: linear-gradient(
+    color-mix(in srgb, currentColor 4%, transparent),
+    color-mix(in srgb, currentColor 9%, transparent)
+  );
+}
+.project-date,
+.project-point,
+.project-bar {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+}
+.project-date {
+  top: calc(100% + 7px);
+  white-space: nowrap;
+  font-weight: 450;
+  color: var(--muted);
+}
+.project-plot :is(.project-latest, [aria-pressed="true"]) .project-date {
+  color: var(--accent);
+  font-weight: 620;
+}
+.project-point {
+  width: 8px;
+  height: 8px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 0 2px var(--card);
+}
+.project-latest .project-point {
+  width: 9px;
+  height: 9px;
+  background: var(--card);
+  box-shadow:
+    0 0 0 2.5px currentColor,
+    0 0 0 5px var(--card);
+}
+.project-plot button:is(:hover, :focus-visible, [aria-pressed="true"]) .project-point {
+  outline: 5px solid color-mix(in srgb, currentColor 18%, transparent);
+  outline-offset: 2px;
+}
+.project-bar {
+  width: min(9cqi, 40px);
+  bottom: 0;
+  border-radius: 5px 5px 0 0;
+  background: currentColor;
+}
+.project-totals {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border-top: 1px solid var(--line);
+  padding: 13px 0;
+  row-gap: 12px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.project-totals > div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding-right: 6px;
+  overflow-wrap: anywhere;
+}
+.project-totals > div + div {
+  border-left: 1px solid var(--line);
+  padding-left: 13px;
+}
+.project-totals small {
+  font-size: 11px;
+}
+.project-totals strong {
+  color: var(--ink);
+  font-size: 18px;
+  letter-spacing: -0.03em;
+  font-weight: 620;
+}
+.project-totals .ui-budget-track {
+  width: 86%;
+  margin-top: 3px;
+}
+.project-totals .ui-budget-track[data-over] > span {
+  background: light-dark(#a44d16, #f5b378);
+}
+.project-breakdown {
+  border-bottom: 1px solid var(--line);
+  gap: 6px 18px;
+}
+.project-breakdown .ui-tabs[data-variant] button {
+  font-size: 13px;
+  padding: 5px 2px 10px;
+  margin-bottom: -1px;
+}
+.project-breakdown .ui-tabs button[aria-pressed="true"] {
+  color: var(--accent);
+}
+.project-clear {
+  background: var(--soft);
+  font-size: 11.5px;
+  min-height: 25px;
+  margin-bottom: 5px;
+  border-radius: 15px;
+  border: 0;
+  padding: 3px 9px;
+}
+.project-scroll {
+  max-height: 246px;
+  overflow: auto;
+  overscroll-behavior-y: contain;
+  overflow-anchor: none;
+}
+.project-scroll > small {
+  margin: 8px 0;
+}
+.project-table {
+  width: 100%;
+  border-spacing: 0;
+  font-size: 12px;
+  background: var(--card);
+}
+.project-table thead {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--card);
+}
+.project-table :is(th, td) {
+  font-weight: 460;
+  text-align: right;
+  padding: 10px 7px;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+.project-table thead th,
+.project-table .project-period th {
+  font-size: 11.5px;
+  color: var(--muted);
+  font-weight: 500;
+}
+.project-table th:first-child {
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  width: 40%;
+  padding-left: 9px;
+}
+.project-table .project-period th {
+  padding-block: 6px;
+  background: var(--bg);
+}
+.project-table tbody th:has(button) {
+  padding-block: 5px;
+}
+.project-table button {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  border: none;
+  padding: 2px 0;
+  color: var(--ink);
+  text-align: left;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+  background: transparent;
+}
+.project-table button:is(:hover, :focus-visible) {
+  color: var(--accent);
+  text-decoration: underline;
+}
+.project-sessions td {
+  padding: 0 12px 0 28px;
+  background: var(--panel-alt);
+  text-align: left;
+  white-space: normal;
+}
+.project-session {
+  padding: 10px 0;
+}
+.project-session + .project-session {
+  border-top: 1px solid var(--line);
+}
+.project-rates {
+  margin-top: 12px;
+  font-size: 13px;
+}
+.project-rates summary {
+  cursor: pointer;
+  padding-block: 8px;
+  font-weight: 550;
+  color: var(--accent);
+}
+.project-rates > div {
+  padding: 14px;
+  background: var(--card);
+  border-radius: 12px;
+  border: 1px solid var(--line);
+}
+@container project-chart (width < 435px) {
+  .project-plot {
+    height: 103px;
+  }
+  .project-plot button:nth-of-type(even) .project-date {
+    display: none;
+  }
+}
+@container projects (width < 595px) {
+  .project-toolbar .project-range {
+    order: 1;
+    flex-basis: 100%;
+    justify-content: center;
+  }
+  .project-overview {
+    padding: 12px 11px 0;
+  }
+  .project-totals {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .project-totals > div:nth-child(3) {
+    padding-left: 0;
+    border: 0;
+  }
+  .project-headline,
+  .project-range {
+    font-size: 11px;
+  }
+  .project-add-rate {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .project-table,
+  .project-table tbody {
+    display: block;
+  }
+  .project-table thead {
+    display: none;
+  }
+  .project-table tr {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 14px;
+    padding: 9px;
+    border-bottom: 1px solid var(--line);
+  }
+  .project-table :is(td, th:first-child) {
+    text-align: left;
+    padding: 0;
+    border: 0;
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .project-table th:first-child,
+  .project-table .project-sessions td {
+    flex: 1 0 100%;
+  }
+  .project-table .project-period {
+    background: var(--bg);
+  }
+  .project-table td[data-label] {
+    flex: 1 0 auto;
+    max-width: 100%;
+  }
+  .project-table td[data-label]::before {
+    display: block;
+    content: attr(data-label);
+    font-size: 11px;
+    color: var(--muted);
+  }
+}
+@container projects (width < 375px) {
+  .projects .perspective-header {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+  .projects .perspective-actions {
+    grid-area: 2 / 1;
+    justify-content: start;
+  }
+  .projects .perspective-controls {
+    grid-area: 3 / 1;
+  }
+  .project-toolbar .ui-tabs {
+    display: grid;
+    width: 100%;
+    grid-template-columns: 1fr 1fr;
+  }
+  .project-toolbar .ui-tabs button {
+    font-size: 11px;
+    padding-inline: 3px;
+  }
+  .project-totals strong {
+    font-size: 16px;
+  }
+}
+@media (pointer: coarse) {
+  .project-cycle-chip,
+  .project-range button,
+  .project-clear,
+  .project-table button,
+  .project-rates summary {
+    min-height: 44px;
+  }
+}
+@media (forced-colors: active) {
+  .project-plot svg,
+  .project-bar,
+  .project-point {
+    forced-color-adjust: none;
+    color: ButtonText;
+    --card: Canvas;
+  }
+  .project-plot button[aria-pressed="true"] {
+    outline: 2px solid Highlight;
+  }
+}

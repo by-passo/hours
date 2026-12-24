@@ -1,0 +1,723 @@
+.work {
+  min-width: 0;
+  container: work / inline-size;
+}
+.work .ui-heading,
+.work-toolbar {
+  margin-bottom: 16px;
+}
+.work .ui-heading h1 {
+  font-size: 23px;
+  letter-spacing: -0.85px;
+  font-weight: 675;
+  line-height: 1.35;
+}
+.work .ui-tabs {
+  gap: 2px;
+  border: 1px solid var(--line);
+}
+.work .ui-tabs button[aria-pressed="true"] {
+  box-shadow:
+    0 1px 4px #2c180020,
+    inset 0 0 0 1px #2b19030c;
+}
+.work-surface {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.work-inline,
+.work-pager {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  min-width: 0;
+}
+.work-toolbar {
+  gap: 8px;
+}
+.work-pager {
+  flex-wrap: nowrap;
+  background: var(--card);
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  gap: 0;
+  padding-inline: 1px;
+}
+.work-pager .work-icon {
+  min-height: 32px;
+}
+.work-icon,
+.work-round {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  padding: 0;
+}
+.work-icon {
+  width: 32px;
+  min-height: 34px;
+  color: var(--ink);
+  background: transparent;
+  border: 0;
+}
+.work-today {
+  border-color: var(--control-edge);
+  color: var(--ink);
+  min-height: 34px;
+  padding: 7px 10px;
+  font-size: 12px;
+  font-weight: 500;
+  border-radius: 8px;
+}
+.work-total {
+  gap: 9px;
+}
+.work-view-controls {
+  justify-content: flex-end;
+}
+.work-total b {
+  font-weight: 620;
+}
+.work-scroll {
+  max-width: 100%;
+  overflow: auto;
+  overscroll-behavior-x: contain;
+}
+
+/* Keep all seven columns aligned with a single, pinned local-time scale. */
+.work-calendar {
+  max-height: max(610px, 100vh - 146px);
+  scroll-padding: 60px 0 0 50px;
+}
+/* On desktop let the toolbar and any open entry take their natural height.
+   The grid gets the remaining space, even when the toolbar wraps. */
+@media screen and (width >= 735px) {
+  .shell > main:has(.work-calendar) {
+    height: 100dvh;
+  }
+  .work:has(.work-calendar) {
+    display: grid;
+    grid-template-rows: auto auto minmax(0, 1fr);
+    min-height: 0;
+  }
+  .work-calendar-panel {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .work-pop {
+    flex-shrink: 0;
+  }
+  .work-calendar {
+    min-height: 200px;
+    max-height: none;
+  }
+}
+.work-grid {
+  min-width: 678px;
+  overflow: clip;
+}
+.work-head,
+.work-slots {
+  display: grid;
+  grid-template-columns: 49px repeat(7, minmax(0, 1fr));
+}
+.work-head {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  background: var(--panel-alt);
+  border-bottom: 1px solid var(--line);
+}
+.work-head > span,
+.work-axis {
+  position: sticky;
+  left: 0;
+  z-index: 3;
+  text-align: center;
+  font-size: 11px;
+  color: var(--muted);
+}
+.work-head > span {
+  display: grid;
+  place-items: center;
+  background: var(--panel-alt);
+}
+.work-head button {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  background: transparent;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 450;
+  line-height: 1.35;
+  padding: 10px 8px;
+  border: 0;
+  border-radius: 0;
+  outline-offset: -5px;
+  /* The calendar's 60px scroll padding is for events, not the pinned header itself. */
+  scroll-margin-block: -60px 60px;
+}
+/* Inset the tint, not the hit area, so today's marker stays distinct. */
+.work-head button::before {
+  content: "";
+  position: absolute;
+  inset: 4px;
+  z-index: -1;
+  border-radius: 7px;
+  background: var(--accent);
+  opacity: 0;
+}
+.work-head button::before,
+.work-head button > span {
+  transition-property: none;
+}
+@media screen and (hover: hover) and (pointer: fine) {
+  .work-head button:hover::before {
+    opacity: 0.1;
+  }
+  @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+    .work-head button:not(:active, :focus-visible) {
+      &::before {
+        transition: opacity var(--motion-feedback) var(--motion-ease);
+      }
+      > span {
+        transition: transform var(--motion-feedback) var(--motion-ease);
+      }
+      &:hover > span {
+        transform: translateY(-1px);
+      }
+    }
+  }
+  @media (forced-colors: active), (prefers-contrast: more) {
+    .work-head button:hover:not(:active, :focus-visible) {
+      outline: 1px dashed currentColor;
+    }
+  }
+}
+.work-head button:is(:active, :focus-visible)::before {
+  opacity: 0.14;
+}
+@media (forced-colors: active) {
+  .work-head button:is(:active, :focus-visible) {
+    outline: 2px solid Highlight;
+  }
+  .work-head button[aria-current="date"] > span {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+}
+.work-head strong {
+  font-weight: 640;
+}
+.work-head b {
+  color: var(--muted);
+  font-weight: 500;
+}
+.work-head button[aria-current="date"] {
+  background: var(--soft);
+  color: var(--accent);
+  box-shadow: inset 0 -2px var(--accent);
+}
+.work-head button[aria-current="date"] b {
+  color: inherit;
+}
+.work-slots {
+  background: repeating-linear-gradient(
+    transparent 0 calc(var(--hour) / 2 - 1px),
+    var(--bg) calc(var(--hour) / 2 - 1px) calc(var(--hour) / 2),
+    transparent calc(var(--hour) / 2) calc(var(--hour) - 1px),
+    var(--line) calc(var(--hour) - 1px) var(--hour)
+  );
+}
+.work-axis {
+  background: var(--card);
+}
+.work-axis span {
+  display: block;
+  height: var(--hour);
+  padding-top: 6px;
+}
+.work-column {
+  position: relative;
+  min-width: 0;
+  border-left: 1px solid var(--line);
+}
+.work-column:nth-child(n + 7) {
+  background: color-mix(in srgb, var(--muted) 3%, transparent);
+}
+.work-column[data-today] {
+  background: color-mix(in srgb, var(--accent) 4%, transparent);
+}
+.work-event {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  overflow: hidden;
+  padding: 5px 6px;
+  border-radius: 6px;
+  border: 0;
+  font-size: 11.5px;
+  font-weight: 550;
+  letter-spacing: -0.015em;
+  line-height: 1.25;
+  text-align: left;
+}
+.work-event:is(:hover, :focus-visible, [aria-pressed="true"]) {
+  box-shadow: inset 0 0 0 1.5px currentColor;
+  z-index: 2;
+}
+.work-event strong {
+  color: inherit;
+  font-weight: 650;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+  overflow: hidden;
+  max-width: 100%;
+}
+.work-event[data-short] {
+  justify-content: center;
+  padding: 3px 5px;
+}
+.work-event span,
+.work-event[data-short] strong {
+  color: inherit;
+  font-size: 11px;
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+  flex: none;
+}
+.work-now {
+  position: absolute;
+  left: 1px;
+  right: 1px;
+  text-align: center;
+  color: var(--accent);
+  border-top: 2px solid;
+  background: var(--soft);
+  font-size: 11px;
+  pointer-events: none;
+}
+.ui-tooltip[popover]:has(.work-tip) {
+  width: min(255px, 100vw - 12px);
+  font-size: 12px;
+  padding: 13px 15px;
+  background: var(--card);
+  color: var(--ink);
+  text-align: left;
+  box-shadow:
+    0 7px 28px #2b1a0423,
+    0 0 0 1px var(--line);
+  border-radius: 13px;
+}
+.work-tip > .row:first-child {
+  gap: 5px;
+  color: var(--muted);
+}
+.work-tip > strong {
+  display: block;
+  margin: 8px 0;
+  font-size: 14px;
+  line-height: 1.32;
+}
+.work-tip > strong + .row {
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+  margin-bottom: 4px;
+}
+.work-pop {
+  padding: 4px 12px;
+  margin-bottom: 14px;
+}
+
+/* Week and Day */
+.work-week {
+  scroll-padding-inline-start: max(116px, 19%);
+}
+.work-matrix {
+  width: 100%;
+  min-width: 610px;
+  table-layout: fixed;
+  border-spacing: 0;
+  text-align: right;
+  font-size: 12px;
+}
+.work-matrix :is(td, th) {
+  padding: 14px 3px;
+  border-bottom: 1px solid var(--line);
+}
+.work-matrix th:first-child {
+  width: 19%;
+  text-align: left;
+  padding-left: 8px;
+  position: sticky;
+  left: 0;
+  background: var(--bg);
+}
+.work-matrix th small {
+  font-weight: 450;
+}
+.work-matrix button,
+.work-subheading button,
+.work-interval button:first-child {
+  border: 0;
+  background: transparent;
+  padding: 6px 0;
+  font-size: 12px;
+  min-height: 34px;
+}
+.work-matrix button:is(:hover, :focus-visible),
+.work-subheading button:hover,
+.work-interval button:first-child:hover {
+  text-decoration: underline;
+}
+.work-day {
+  padding: 12px 15px;
+  border-radius: 11px 11px 0 0;
+  background: var(--bg);
+  font-size: 13px;
+}
+.work-day h2,
+.work-subheading h2 {
+  font-size: 13px;
+  font-weight: 630;
+  letter-spacing: inherit;
+}
+.work-day h2 span {
+  margin-left: 7px;
+  font-weight: 450;
+  color: var(--muted);
+  font-size: 12px;
+}
+.work-group + .work-group,
+.work-unbilled + .work-unbilled {
+  border-top: 1px solid var(--line);
+}
+.work-row {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 11px 15px;
+}
+.work-rowtext {
+  flex: 1;
+  min-width: 0;
+}
+.work-description {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 20px;
+  padding: 0;
+  background: transparent;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 560;
+  border: 0;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.work-description:hover {
+  color: var(--accent);
+  background: transparent;
+}
+.work-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  flex: none;
+  padding: 4px 5px;
+  background: var(--soft);
+  color: var(--accent);
+  border-radius: 5px;
+  font-size: 11px;
+  line-height: 1;
+}
+.work-meta {
+  color: var(--muted);
+  font-size: 11.5px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 7px;
+  margin-top: 5px;
+  overflow-wrap: anywhere;
+}
+.work-duration {
+  min-width: 65px;
+  font-size: 13px;
+  text-align: right;
+  font-weight: 570;
+}
+.work-round {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  color: var(--muted);
+}
+.work-round[aria-pressed="true"],
+.work-resume {
+  color: var(--accent);
+}
+.work-round:enabled:hover {
+  background: var(--accent);
+  color: var(--on);
+}
+.work-round:disabled {
+  cursor: default;
+}
+.work-intervals {
+  padding: 0 12px 8px 25px;
+}
+.work-interval {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  font-size: 12px;
+  padding: 5px 0;
+  border-top: 1px solid var(--line);
+}
+.work-interval button:first-child {
+  margin-right: auto;
+}
+.work-editor {
+  padding: 9px 12px;
+  font-size: 12px;
+  gap: 9px;
+}
+.work-fields {
+  display: flex;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+.work-fields > .ui-select {
+  min-width: 0;
+  flex: 1 1 210px;
+}
+.work-fields > .date-time {
+  flex: 1 1 300px;
+}
+.work-editor :is(input:not([type="checkbox"]), button) {
+  padding: 7px 10px;
+  font-size: 13px;
+}
+.work-empty {
+  padding: 19px;
+  font-size: 13px;
+}
+
+/* Reports */
+.work-report-toolbar {
+  --control-size: 38px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
+}
+/* The date can change length without moving the navigation targets. */
+.work-report-pager {
+  display: flex;
+  gap: 1px;
+  background: var(--line);
+  border: 1px solid var(--control-edge);
+  border-radius: 9px;
+  overflow: clip;
+}
+.work-report-pager button {
+  min-height: calc(var(--control-size) - 2px);
+  padding-block: 0;
+  border: 0;
+  border-radius: 0;
+  background: var(--card);
+  outline-offset: -2px;
+}
+.work-report-pager button:hover {
+  background: var(--soft);
+  color: var(--accent);
+}
+.work-report-pager .work-icon {
+  width: var(--control-size);
+}
+.work-report-range {
+  display: grid;
+  align-items: center;
+  min-height: var(--control-size);
+  line-height: 1.3;
+  text-wrap: balance;
+  font-weight: 580;
+}
+.work-report {
+  padding: 18px;
+}
+.work-stats {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 26px;
+}
+.work-stats strong {
+  display: block;
+  font-size: 21px;
+  letter-spacing: -0.7px;
+}
+.work-bars {
+  display: flex;
+  gap: 7px;
+  margin-top: 20px;
+}
+.work-bars button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  font-size: 12px;
+  font-weight: 470;
+  flex: 1;
+  gap: 6px;
+  justify-content: flex-end;
+  padding: 8px 0;
+  border: 0;
+  color: var(--ink);
+}
+.work-bars i {
+  width: 52%;
+  max-width: 56px;
+  background: var(--accent);
+  border-radius: 5px 5px 2px 2px;
+}
+.work-bars button[aria-pressed="true"] {
+  color: var(--accent);
+}
+.work-bars button[aria-pressed="true"] i {
+  background: light-dark(#a44d16, #f5b378);
+}
+.work-subheading {
+  margin: 19px 1px 8px;
+}
+.work-subheading a {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  font-size: 12px;
+}
+.work-unbilled {
+  padding: 10px 16px;
+}
+.work-unbilled > div:last-child {
+  text-align: right;
+}
+@container work (max-width: 610px) {
+  .work-range {
+    display: none;
+  }
+  .work-row {
+    padding: 10px;
+    gap: 6px;
+  }
+  .work-toolbar .work-inline {
+    gap: 6px;
+  }
+  .work-report-toolbar {
+    gap: 8px;
+  }
+}
+@container work (max-width: 480px) {
+  .work-pager .date-trigger {
+    width: 170px;
+    gap: 4px;
+    font-size: 12px;
+  }
+  .work-today {
+    padding: 5px 7px;
+  }
+  .work-report-range {
+    font-size: 13px;
+  }
+  .work-report {
+    padding: 14px;
+  }
+  .work-stats {
+    gap: 12px;
+  }
+  .work-stats strong {
+    font-size: 18px;
+  }
+  .work-bars {
+    gap: 1px;
+  }
+  .work-bars button {
+    font-size: 11px;
+  }
+}
+@container work (max-width: 360px) {
+  .work .ui-heading {
+    gap: 6px;
+  }
+  .work .ui-heading .ui-actions,
+  .work .ui-tabs[data-variant="segmented"] {
+    width: fit-content;
+  }
+  .work .ui-tabs[data-variant="segmented"] button {
+    flex: none;
+    padding-inline: 6px;
+    font-size: 12px;
+  }
+  .work-row {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+  .work-rowtext {
+    flex: 1 0 100%;
+  }
+  .work-duration {
+    min-width: 0;
+    margin-right: auto;
+  }
+  .work-intervals {
+    padding-inline: 10px;
+  }
+  .work-interval {
+    gap: 8px;
+  }
+  .work-editor {
+    padding-inline: 6px;
+  }
+}
+@media (pointer: coarse) {
+  .work-report-toolbar {
+    --control-size: 44px;
+  }
+  .work-round {
+    width: 40px;
+    height: 40px;
+  }
+  .work .work-icon,
+  .work-today,
+  .work-matrix button,
+  .work-editor button {
+    min-height: 40px;
+  }
+}
+@media (forced-colors: active) {
+  .work-bars i {
+    background: CanvasText;
+    forced-color-adjust: none;
+  }
+  .work-bars button[aria-pressed="true"] i {
+    background: Highlight;
+  }
+  .work button[aria-pressed="true"] {
+    border: 2px solid Highlight;
+  }
+}

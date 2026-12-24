@@ -12,12 +12,21 @@ importers:
 
   .:
     dependencies:
+      '@fontsource-variable/bricolage-grotesque':
+        specifier: 5.3.2
+        version: 5.3.2
+      '@phosphor-icons/core':
+        specifier: 2.1.1
+        version: 2.1.1
       '@qwik.dev/core':
         specifier: 2.0.0-rc.6
         version: 2.0.0-rc.6(@babel/parser@7.29.21)(@oxc-project/types@0.163.0)(esbuild@0.28.2)(rolldown@1.5.1)(vite@8.4.4(@types/node@22.20.8)(esbuild@0.28.2)(jiti@2.7.0))(vitest@5.1.2(@types/node@22.20.8)(@vitest/browser-preview@5.1.2)(@vitest/ui@5.1.2(vitest@5.1.2))(@voidzero-dev/vite-plus-core@8.4.4001(@types/node@22.20.8)(esbuild@0.28.2)(jiti@2.7.0)(typescript@5.9.3)))
       '@supabase/supabase-js':
         specifier: ^2.90.0
         version: 2.120.1
+      '@vvo/tzdb':
+        specifier: 6.212.0
+        version: 6.212.0
       postgres:
         specifier: ^3.4.8
         version: 3.4.11
@@ -344,6 +353,9 @@ packages:
     engines: {node: '>=18'}
     cpu: [x64]
     os: [win32]
+
+  '@fontsource-variable/bricolage-grotesque@5.3.2':
+    resolution: {integrity: sha512-Q4zdPkiFwxUc4xSvYU5fUrmBErcyiB/Il1ovE91Esz5GG/IzVHRK5GJsYmc/TINqlWnoM8UVqJkpjP7x2awYIQ==}
 
   '@img/colour@1.1.0':
     resolution: {integrity: sha512-Td76q7j57o/tLVdgS746cYARfSyxk8iEfRxewL9h4OMzYhbW4TAcppl0mT4eyqXddh6L/jwoM75mo7ixa/pCeQ==}
@@ -1044,6 +1056,9 @@ packages:
     resolution: {integrity: sha512-yOZ4Fq7szYty3KwAYADr66WhT27kwK41U26WgV08pWkp27WZFtdjuwJSzzgp5bTmSQe/q9DA1MU0W+j+KbXtZw==}
     engines: {node: ^12.22.0 || ^14.17.0 || >=16.0.0}
 
+  '@phosphor-icons/core@2.1.1':
+    resolution: {integrity: sha512-v4ARvrip4qBCImOE5rmPUylOEK4iiED9ZyKjcvzuezqMaiRASCHKcRIuvvxL/twvLpkfnEODCOJp5dM4eZilxQ==}
+
   '@polka/url@1.0.0-next.29':
     resolution: {integrity: sha512-wwQAWhWSuHaag8c4q/KN/vCoeOJYshAIvMQwD4GpSb3OiZklFfvAgmj0VCBBImRpuF/aFgIRzllXlVX93Jevww==}
 
@@ -1515,6 +1530,9 @@ packages:
     engines: {node: '>=20.0.0'}
     cpu: [x64]
     os: [win32]
+
+  '@vvo/tzdb@6.212.0':
+    resolution: {integrity: sha512-qlDbksedLnOe9oszYIBM6ot7Rycb5xQ+aRhMVIlR2i37JRscSa3dFcldVtCScwaKFCxaYoZw3V7lAd6ERI7KhQ==}
 
   '@webext-core/fake-browser@2.0.2':
     resolution: {integrity: sha512-SKqYbSWtO1AqgMvetawcXXBq/n0h9UeXAqFz7YPbdLjnqEs9CYVy8+FYm0tyq8IpMW2MHVJbh0YPJqvgO29FHQ==}
@@ -2847,6 +2865,8 @@ snapshots:
   '@esbuild/win32-x64@0.28.2':
     optional: true
 
+  '@fontsource-variable/bricolage-grotesque@5.3.2': {}
+
   '@img/colour@1.1.0': {}
 
   '@img/sharp-darwin-arm64@0.35.5':
@@ -3223,6 +3243,8 @@ snapshots:
 
   '@oxlint/plugins@1.98.0': {}
 
+  '@phosphor-icons/core@2.1.1': {}
+
   '@polka/url@1.0.0-next.29': {}
 
   '@poppinss/colors@4.1.6':
@@ -3583,6 +3605,8 @@ snapshots:
 
   '@voidzero-dev/vite-plus-win32-x64-msvc@1.11.1':
     optional: true
+
+  '@vvo/tzdb@6.212.0': {}
 
   '@webext-core/fake-browser@2.0.2':
     dependencies:

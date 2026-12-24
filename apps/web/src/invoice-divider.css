@@ -1,0 +1,80 @@
+.invoice-divider {
+  display: none;
+}
+@media screen {
+  @container editor (width >= 735px) {
+    .invoice-divider {
+      display: block;
+      grid-area: 1 / 2 / -1 / 3;
+      justify-self: start;
+      position: relative;
+      z-index: 2;
+      width: 14px;
+      cursor: col-resize;
+      touch-action: none;
+      user-select: none;
+      color: var(--line);
+      outline: none;
+    }
+    .invoice-divider::before,
+    .invoice-divider::after {
+      content: "";
+      position: absolute;
+      background: currentColor;
+    }
+    .invoice-divider::before {
+      inset: 0 auto 0 0;
+      width: 1px;
+      transform-origin: left;
+    }
+    .invoice-divider::after {
+      top: 50%;
+      left: -2px;
+      width: 5px;
+      height: 32px;
+      border-radius: 5px;
+      background: var(--control-edge);
+      translate: 0 -50%;
+    }
+    .invoice-divider:is(:hover, :focus-visible, [data-dragging]) {
+      color: var(--accent);
+      &::before {
+        scale: 2 1;
+      }
+      &::after {
+        background: currentColor;
+        scale: 1.3 1.4;
+      }
+    }
+    .invoice-divider[data-dragging]::after {
+      scale: 1.6 1.7;
+    }
+    .invoice-editor:has(.invoice-divider[data-dragging]) {
+      user-select: none;
+      cursor: col-resize;
+    }
+    @media (pointer: coarse) {
+      .invoice-divider {
+        width: 24px;
+      }
+    }
+    @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+      .invoice-divider,
+      .invoice-divider::after,
+      .invoice-divider::before {
+        transition:
+          color var(--motion-feedback) var(--motion-ease),
+          scale 160ms var(--motion-ease);
+      }
+      .invoice-editor[data-adjust-split] {
+        transition: grid-template-columns 180ms var(--motion-ease);
+      }
+    }
+    @media (forced-colors: active) {
+      .invoice-divider:focus-visible {
+        outline: 2px solid Highlight;
+        outline-offset: -2px;
+      }
+    }
+  }
+}

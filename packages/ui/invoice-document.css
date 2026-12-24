@@ -1,0 +1,198 @@
+.invoice-document {
+  container-type: inline-size;
+  container-name: invoice-reader;
+  width: min(100%, 210mm);
+  margin-inline: auto;
+}
+.invoice-document > button {
+  display: block;
+  margin: 0 0 14px auto;
+}
+.invoice-paper {
+  /* The host palette can already be dark when inherited. Pin paper and ink together. */
+  color-scheme: light;
+  --ink: #26190e;
+  --muted: #5b5249;
+  --line: #e4dfd7;
+  --accent: #452103;
+  color: var(--ink);
+  background: white;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
+}
+.invoice-paper header,
+.invoice-paper dl {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  gap: 1em;
+  margin: 0 0 1.6em;
+}
+.invoice-paper header {
+  padding-bottom: 1.6em;
+  border-bottom: 2px solid var(--accent);
+}
+.invoice-paper header > :last-child,
+.invoice-paper dl > :last-child {
+  text-align: right;
+}
+.invoice-paper header strong {
+  font-size: 1.4em;
+  line-height: 1.25;
+  letter-spacing: -0.035em;
+}
+.invoice-paper h2 {
+  font-size: 1.9em;
+  color: inherit;
+}
+.invoice-paper p,
+.invoice-paper dt {
+  color: var(--muted);
+  margin-top: 0.25em;
+  white-space: pre-wrap;
+}
+.invoice-paper dt {
+  font-size: 0.9em;
+}
+.invoice-paper dd {
+  font-weight: 600;
+  margin: 0;
+}
+.invoice-paper dd p {
+  font-weight: 400;
+}
+.invoice-paper dd + dt {
+  margin-top: 0.8em;
+}
+.invoice-paper table {
+  margin-top: 1.4em;
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 0.95em;
+  color: inherit;
+}
+.invoice-paper :is(th, td) {
+  padding: 0.8em 0.45em;
+  border-bottom: 1px solid var(--line);
+  text-align: right;
+  vertical-align: top;
+}
+.invoice-paper th {
+  color: var(--muted);
+  font-weight: 600;
+}
+.invoice-paper :is(th, td):first-child {
+  width: 44%;
+  text-align: left;
+  padding-left: 0;
+  white-space: pre-wrap;
+}
+.invoice-paper :is(th, td):last-child {
+  padding-right: 0;
+}
+.invoice-paper .invoice-total {
+  display: flex;
+  justify-content: space-between;
+  gap: 1em;
+  margin-top: 1em;
+  font-size: 1.25em;
+}
+.invoice-paper section {
+  border-top: 1px solid var(--line);
+  padding-top: 1.2em;
+  margin-top: 1.6em;
+}
+.invoice-paper section :is(h3, p) {
+  color: inherit;
+  font-size: 1em;
+  letter-spacing: normal;
+}
+@media screen {
+  .invoice-paper {
+    min-height: calc(100cqi * 297 / 210);
+    padding: calc(100cqi * 16 / 210);
+    border: 1px solid var(--line);
+    border-radius: 3px;
+    box-shadow: 0 3px 16px #341f050a;
+  }
+  @container invoice-reader (width < 520px) {
+    .invoice-paper {
+      font-size: 13px;
+      padding: 14px;
+    }
+    .invoice-paper header,
+    .invoice-paper dl {
+      grid-template-columns: 1fr;
+    }
+    .invoice-paper header > :last-child,
+    .invoice-paper dl > :last-child {
+      text-align: left;
+    }
+    .invoice-paper :is(table, thead, tbody) {
+      display: block;
+    }
+    .invoice-paper tr {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      padding: 0.6em 0;
+      border-bottom: 1px solid var(--line);
+    }
+    .invoice-paper :is(th, td) {
+      border: 0;
+      padding: 0.2em 0;
+    }
+    .invoice-paper :is(th, td):first-child {
+      grid-column: 1 / -1;
+      width: auto;
+      font-weight: 600;
+    }
+    .invoice-paper :is(th, td):nth-child(2) {
+      text-align: left;
+    }
+  }
+}
+
+/* A named page leaves printing elsewhere in the workspace alone. Use our own
+   margin boxes rather than browser headers that can disclose the page URL. */
+@page hours-invoice {
+  size: A4;
+  margin: 16mm;
+  @top-center {
+    content: "";
+  }
+  @bottom-right {
+    content: "Page " counter(page) " of " counter(pages);
+    font:
+      9pt system-ui,
+      sans-serif;
+    color: #5b5249;
+  }
+}
+@media print {
+  :root:has(.invoice-paper) {
+    page: hours-invoice;
+    background: white;
+  }
+  /* Flatten the path to the selected sheet so even scroll containers, grids
+     and non-breaking cards cannot clip or paginate the surrounding editor. */
+  :is(body, body *):has(.invoice-paper) {
+    display: contents !important;
+    visibility: hidden;
+    font-size: 0;
+  }
+  :is(body, body *):has(.invoice-paper) > :not(.invoice-paper, :has(.invoice-paper)) {
+    display: none !important;
+  }
+  .invoice-paper {
+    visibility: visible;
+    font-size: 10.5pt;
+    orphans: 3;
+    widows: 3;
+  }
+  .invoice-paper :is(header, dl, tr, .invoice-total, section) {
+    break-inside: avoid;
+  }
+  .invoice-paper :is(tbody tr:last-child, table, h3) {
+    break-after: avoid;
+  }
+}

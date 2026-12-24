@@ -1,5 +1,16 @@
 import { find, requireValid, type Workspace, type Command, type Work, type Entry } from "../contracts/index.ts";
 
+export function checkedZone(zone: string) {
+  // Browsers and the Worker may use different versions of IANA's alias list.
+  requireValid(/^[A-Za-z]/.test(zone), "Unknown time zone.");
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: zone });
+  } catch {
+    requireValid(false, "Unknown time zone.");
+  }
+  return zone;
+}
+
 export function localDay(seconds: number, zone: string) {
   return new Date(seconds * 1000).toLocaleDateString("sv-SE", { timeZone: zone });
 }
@@ -9,7 +20,12 @@ export function duration(s: number) {
 export function track(w: Workspace, c: Command, now: number) {
   const running = w.entries.find((e) => e.end === null);
   function save(work: Work, start: number, end: number | null, current?: Entry) {
-    find(find(w.projects, work.project).rates, work.rate);
+    const projectRecord = find(w.projects, work.project);
+    if (work.rate) find(projectRecord.rates, work.rate);
+    requireValid(
+      !work.billable || (projectRecord.client && work.rate),
+      "Billable time needs a client and an hourly rate."
+    );
     requireValid(start <= now && (end === null || (start < end && end <= now)), "Check start and end times.");
     requireValid(
       !w.entries.some((e) => e !== current && start < (e.end ?? Infinity) && (end ?? Infinity) > e.start),

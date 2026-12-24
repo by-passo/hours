@@ -1,3 +1,6 @@
+@import "@fontsource-variable/bricolage-grotesque";
+@import "./checkbox.css";
+
 :root {
   color-scheme: light dark;
   --bg: light-dark(#f8f6f2, #11100f);
@@ -6,24 +9,56 @@
   --muted: light-dark(#5b5249, #c4bbb0);
   --accent: light-dark(#452103, #ffbf8a);
   --on: light-dark(#fff, #000);
-  --line: light-dark(#e4dfd7, #3e3935);
-  --soft: light-dark(#efe7dc, #34291f);
+  --line: light-dark(#dfd9d2, #393633);
+  --soft: light-dark(#f0ebe3, #302822);
+  --panel-alt: light-dark(#fffdf9, #171615);
+  --control-edge: light-dark(#8c8379, #8d857d);
   font:
-    14px/1.5 "Inter",
+    14px/1.45 "Bricolage Grotesque Variable",
+    "Inter",
     system-ui,
     sans-serif;
+  letter-spacing: -0.012em;
   color: var(--ink);
   background: var(--bg);
   font-variant-numeric: tabular-nums;
 }
-:root[data-theme="light"] {
+:root[data-theme="light"],
+:root[data-theme="system"][data-system-theme="light"] {
   color-scheme: light;
 }
-:root[data-theme="dark"] {
+:root[data-theme="dark"],
+:root[data-theme="system"][data-system-theme="dark"] {
   color-scheme: dark;
+}
+:root[data-theme-transition]::view-transition-old(root),
+:root[data-theme-transition]::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+@media screen and (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  :root[data-theme-transition]::view-transition-new(root) {
+    animation: theme-reveal 240ms ease-out both;
+  }
+  @keyframes theme-reveal {
+    from {
+      clip-path: inset(0 0 100% 0);
+    }
+    to {
+      clip-path: inset(0);
+    }
+  }
 }
 * {
   box-sizing: border-box;
+}
+.ph {
+  display: inline-block;
+  flex: none;
+  vertical-align: middle;
+  background: currentColor;
+  mask: center / contain no-repeat;
+  forced-color-adjust: preserve-parent-color;
 }
 body,
 p,
@@ -58,8 +93,10 @@ small {
 button,
 input,
 select,
+textarea,
 a {
   font: inherit;
+  letter-spacing: inherit;
   color: inherit;
 }
 button,
@@ -73,14 +110,18 @@ select {
   max-width: 100%;
 }
 input:not([type="checkbox"]),
-select {
+select,
+textarea {
   width: 100%;
   color: var(--ink);
+  border-color: var(--control-edge);
+}
+::placeholder {
+  color: var(--muted);
+  opacity: 1;
 }
 input[type="checkbox"] {
   accent-color: var(--accent);
-  width: 16px;
-  height: 16px;
 }
 button,
 a {
@@ -120,17 +161,12 @@ button.primary:hover {
   flex: 1;
   width: auto;
 }
-.row select.appearance {
-  flex: none;
-  width: 100px;
-}
 label.row {
   flex: none;
   gap: 4px;
 }
 form,
 .stack,
-.composer,
 main {
   display: flex;
   flex-direction: column;
@@ -164,38 +200,18 @@ main {
   mask: url(../../apps/web/src/assets/brand/feet.svg) center/contain no-repeat;
   background: var(--accent);
 }
-.card,
-.composer {
+.card {
   background: var(--card);
   border: 1px solid var(--line);
   padding: 20px;
   border-radius: 16px;
   box-shadow: 0 2px 4px #30140004;
 }
-.composer {
-  padding: 14px;
-  gap: 10px;
+.extension {
+  /* Chrome supplies a separate body font for extension documents. */
+  font: inherit;
 }
-.composer form {
-  gap: 9px;
-}
-.composer .row {
-  flex-wrap: nowrap;
-}
-.composer time {
-  font-size: 20px;
-  font-weight: 650;
-}
-.live {
-  background: light-dark(#165d42, #91dfb8);
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-}
-.popup {
-  width: 366px;
-}
-.popup main {
+.extension main {
   padding: 17px;
   gap: 16px;
 }
@@ -204,32 +220,6 @@ main {
   border-radius: 10px;
   color: light-dark(#922633, #ffb9ac);
   background: light-dark(#ffebe4, #452120);
-}
-.shell {
-  display: grid;
-  grid-template-columns: 300px minmax(0, 1fr);
-  min-height: 100vh;
-}
-aside {
-  padding: 26px 18px;
-  background: var(--card);
-  border-right: 1px solid var(--line);
-  display: flex;
-  flex-direction: column;
-  gap: 24px;
-}
-nav {
-  display: grid;
-  gap: 4px;
-}
-nav button {
-  border: 0;
-  text-align: left;
-}
-nav button span {
-  display: inline-block;
-  width: 30px;
-  font-size: 18px;
 }
 .center {
   max-width: 530px;
@@ -245,75 +235,6 @@ nav button span {
   grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
   gap: 16px;
   align-items: start;
-}
-.tabs {
-  display: flex;
-  padding: 4px;
-  border-radius: 11px;
-  background: var(--card);
-  border: 1px solid var(--line);
-  flex-wrap: wrap;
-}
-.tabs button {
-  border: none;
-  padding: 6px 12px;
-}
-.calendar {
-  overflow: auto;
-  padding: 0;
-}
-.days {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(105px, 1fr));
-  min-width: 735px;
-}
-.day {
-  border-right: 1px solid var(--line);
-  text-align: center;
-}
-.day:last-child {
-  border: 0;
-}
-.day header {
-  padding: 16px 0;
-  border-bottom: 1px solid var(--line);
-}
-.day header strong {
-  display: block;
-  font-size: 22px;
-}
-.today {
-  background: var(--soft);
-}
-.slots {
-  position: relative;
-  height: 1344px;
-  background: repeating-linear-gradient(to bottom, transparent 0 55px, var(--line) 55px 56px);
-}
-.slots small {
-  height: 56px;
-  text-align: left;
-  padding: 3px 6px;
-  font-size: 11px;
-}
-.block {
-  position: absolute;
-  left: 3px;
-  right: 3px;
-  overflow: hidden;
-  font-size: 12px;
-  line-height: 1.25;
-  text-align: left;
-  padding: 4px;
-  border-radius: 6px;
-  border: none;
-}
-.chip {
-  display: inline-block;
-  border-radius: 7px;
-  padding: 4px 8px;
-  font-size: 12px;
-  font-weight: 600;
 }
 .list > div + div {
   border-top: 1px solid var(--line);
@@ -336,32 +257,12 @@ progress {
   width: 100%;
   accent-color: var(--accent);
 }
-@media (max-width: 840px) {
-  .shell {
-    display: block;
-  }
-  aside {
-    gap: 12px;
-    padding: 16px;
-  }
-  nav {
-    display: flex;
-    flex-wrap: wrap;
-  }
-  nav button {
-    padding: 6px;
-  }
-  nav button span {
-    display: none;
-  }
-}
 @media print {
   :root {
     color-scheme: light !important;
   }
   aside,
   button,
-  .tabs,
   .appearance {
     display: none !important;
   }

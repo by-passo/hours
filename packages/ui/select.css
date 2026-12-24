@@ -1,0 +1,131 @@
+.ui-select {
+  display: inline-grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+  vertical-align: middle;
+  gap: 5px;
+  min-width: 0;
+  max-width: 100%;
+}
+.ui-select > label {
+  font-size: 13px;
+}
+.ui-select .select-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 12px;
+  min-width: 0;
+  min-height: 38px;
+  background: var(--card);
+  color: var(--ink);
+  border: 1px solid var(--control-edge);
+  border-radius: 9px;
+  font-weight: 475;
+  text-align: left;
+}
+.select-trigger > span:first-child {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.select-trigger > .ph {
+  opacity: 0.75;
+}
+.select-trigger[aria-expanded="true"] > .ph {
+  transform: rotate(180deg);
+}
+.ui-select .select-trigger:enabled:is(:hover, :focus-visible, [aria-expanded="true"]) {
+  border-color: var(--accent);
+}
+.ui-select .select-trigger:disabled {
+  cursor: not-allowed;
+  color: var(--muted);
+  background: var(--panel-alt);
+}
+.select-menu {
+  position: fixed;
+  width: min(310px, 100vw - 20px);
+  max-height: min(320px, 90dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+  scroll-padding-block: 4px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--card);
+  color: var(--ink);
+  box-shadow:
+    0 9px 26px #170d0226,
+    0 2px 6px #170d0212;
+  font:
+    475 13px/1.4 "Bricolage Grotesque Variable",
+    system-ui,
+    sans-serif;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  user-select: none;
+}
+@supports (position-area: bottom) {
+  .select-menu {
+    inset: auto;
+    margin: 5px 0;
+    position-area: bottom span-right;
+    position-try-fallbacks:
+      flip-block,
+      flip-inline,
+      flip-block flip-inline;
+    position-try-order: most-height;
+    width: min(100vw - 20px, max(180px, anchor-size(width)));
+    max-height: min(320px, 100% - 10px);
+  }
+}
+.select-menu [role="option"] {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  gap: 9px;
+  align-items: center;
+  padding: 8px 9px;
+  min-height: 35px;
+  cursor: pointer;
+}
+.select-menu [aria-selected="true"] {
+  color: var(--accent);
+  font-weight: 620;
+}
+@media (pointer: coarse) {
+  .ui-select .select-trigger,
+  .select-menu [role="option"] {
+    min-height: 44px;
+  }
+  .select-menu {
+    font-size: 15px;
+  }
+}
+@media screen and (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  .select-trigger > .ph {
+    transition: transform 150ms var(--motion-ease);
+  }
+  .select-menu {
+    opacity: 0;
+    transform: scale(0.98);
+    transition:
+      opacity 100ms ease-out,
+      transform 140ms var(--motion-ease),
+      display 140ms allow-discrete,
+      overlay 140ms allow-discrete;
+  }
+  .select-menu:popover-open {
+    opacity: 1;
+    transform: none;
+    @starting-style {
+      opacity: 0;
+      transform: scale(0.98);
+    }
+  }
+}

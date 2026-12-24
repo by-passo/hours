@@ -21,8 +21,10 @@ export async function runCli(args: string[], root: string) {
   const interrupt = () => stop(130);
   const hangup = () => stop(129);
   const terminate = () => stop(143);
+  const replaced = () => stop(0);
   process.on("SIGINT", interrupt);
   process.on("SIGTERM", terminate);
+  process.on("SIGUSR2", replaced);
   process.on("SIGHUP", hangup);
   if (interactive) process.stdin.on("end", hangup);
   try {
@@ -52,6 +54,7 @@ export async function runCli(args: string[], root: string) {
   } finally {
     process.off("SIGINT", interrupt);
     process.off("SIGTERM", terminate);
+    process.off("SIGUSR2", replaced);
     process.off("SIGHUP", hangup);
     process.stdin.off("end", hangup);
   }

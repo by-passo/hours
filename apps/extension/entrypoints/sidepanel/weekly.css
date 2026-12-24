@@ -1,0 +1,291 @@
+.extension .weekly {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto auto minmax(0, 1fr) auto;
+  gap: 10px;
+  padding: 0 10px;
+  height: 100dvh;
+  font-size: 12px;
+}
+.weekly > header,
+.weekly > footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-inline: -10px;
+  padding: 8px 15px;
+  background: var(--panel-alt);
+}
+.weekly > header {
+  min-height: 50px;
+  border-bottom: 1px solid var(--line);
+}
+.weekly > header small[role="alert"] {
+  white-space: normal;
+  padding: 5px;
+}
+.weekly .logo {
+  flex: none;
+  font-size: 17px;
+}
+.weekly .logo span {
+  width: 23px;
+  height: 23px;
+}
+.weekly > header small,
+.weekly .timer-memo,
+.weekly-description,
+.weekly-description > span:last-child,
+.weekly-meta > span {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Keep the shared timer's two-line layout independent of the workspace sidebar. */
+.weekly .composer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px 9px;
+  padding: 10px 12px 7px;
+}
+.weekly .timer-memo {
+  grid-column: 1 / -1;
+}
+.weekly .timer-choices {
+  min-width: 0;
+}
+.weekly .timer-choices .timer-project,
+.weekly .timer-choices .timer-rate {
+  min-width: min(70px, 34%);
+}
+.weekly .timer-choices .ui-select {
+  width: 100%;
+}
+.weekly .timer-billable {
+  margin-left: 0;
+}
+.weekly .timer-clock {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  font-size: 18px;
+  white-space: nowrap;
+}
+
+.weekly-strip {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+}
+.weekly-strip button {
+  --feedback-bg: var(--bg);
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  padding: 6px 0;
+  color: var(--muted);
+  background: transparent;
+  border-color: transparent;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.3;
+}
+.weekly-strip b {
+  color: var(--ink);
+  font-size: 15px;
+}
+.weekly-strip button[aria-pressed="true"] {
+  color: var(--accent);
+  background: var(--soft);
+  border-color: var(--control-edge);
+}
+.weekly-days {
+  position: relative;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+.weekly-days section {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
+}
+.weekly-day + .weekly-day {
+  margin-top: 9px;
+}
+.weekly-day:last-child {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+.weekly-day:last-child::after {
+  content: "";
+  flex: 1;
+}
+.weekly-more {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: 14px 8px 20px;
+}
+.weekly-more button {
+  min-height: 36px;
+}
+.weekly-days h2,
+.weekly-row,
+.weekly-intervals > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  padding: 9px;
+}
+.weekly-days h2 {
+  border-radius: 11px 11px 0 0;
+  background: var(--bg);
+  font: inherit;
+  font-weight: 640;
+  letter-spacing: inherit;
+}
+.weekly-days small {
+  margin-left: 7px;
+  display: inline;
+  font-weight: 450;
+}
+.weekly-days p {
+  padding: 16px;
+}
+.weekly-group + .weekly-group,
+.weekly-intervals > div {
+  border-top: 1px solid var(--line);
+}
+.weekly-work {
+  min-width: 0;
+  flex: 1;
+}
+.weekly-description {
+  font-size: 12.5px;
+  font-weight: 560;
+}
+button.weekly-description {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 22px;
+  color: var(--ink);
+  border: 0;
+  border-radius: 5px;
+  padding: 0;
+}
+.weekly-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  padding: 4px 5px;
+  border-radius: 5px;
+  line-height: 1;
+  font-size: 11px;
+  background: var(--soft);
+  color: var(--accent);
+}
+.weekly-description[aria-expanded="true"] .ph {
+  transform: rotate(180deg);
+}
+.weekly-meta {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 5px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.weekly-meta .ui-project-chip:not(:last-child) {
+  flex-shrink: 0;
+  max-width: 65%;
+}
+.weekly-row b,
+.weekly-intervals b {
+  font-weight: 580;
+}
+.weekly-billable,
+.weekly-live,
+.weekly-resume {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  color: var(--accent);
+  padding: 0;
+}
+.weekly-billable {
+  border: 1px solid var(--line);
+  color: var(--muted);
+}
+.weekly-billable[data-billable="true"] {
+  background: var(--soft);
+  color: var(--accent);
+  border-color: currentColor;
+}
+.weekly-intervals {
+  margin: 0 12px 6px 25px;
+}
+.weekly-intervals > div {
+  color: var(--muted);
+  padding: 6px 0;
+}
+.weekly > footer {
+  border-top: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+.weekly > footer a {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 30px;
+  text-decoration: none;
+}
+.weekly > footer a:hover {
+  text-decoration: underline;
+}
+.weekly > footer > button {
+  padding: 6px 9px;
+}
+@media (pointer: fine) {
+  .weekly .appearance {
+    --button-size: 29px;
+  }
+}
+@media (width < 375px) {
+  .weekly .composer {
+    gap: 6px;
+    padding-inline: 7px;
+  }
+  .weekly .timer-clock {
+    gap: 4px;
+    font-size: 16px;
+  }
+  .weekly .timer-choices .ui-select .select-trigger {
+    gap: 1px;
+    padding-inline: 4px;
+  }
+  .weekly > footer {
+    padding-inline: 9px;
+    gap: 4px;
+    font-size: 11px;
+  }
+}
+@media (pointer: coarse) {
+  .weekly-resume,
+  .weekly-live {
+    width: 44px;
+    height: 44px;
+  }
+  .weekly > footer > button {
+    min-height: 44px;
+  }
+}

@@ -1,0 +1,54 @@
+.date-input {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 5px;
+  min-width: 0;
+}
+:is(.date-time, .row) > .date-input {
+  flex: 1 1 152px;
+}
+.date-control {
+  position: relative;
+  --calendar-width: 34px;
+}
+.date-input .date-control input[type="text"] {
+  padding-inline-end: calc(var(--calendar-width) + 3px);
+  font-size: 13px;
+  font-weight: 450;
+}
+.date-control button.date-trigger {
+  position: absolute;
+  inset-block: 1px;
+  inset-inline-end: 1px;
+  width: var(--calendar-width);
+  padding: 0;
+  min-height: 0;
+}
+.date-control .date-trigger span:not(.ph) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.date-time {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+.date-time > label {
+  min-width: 0;
+  flex: 1 1 135px;
+  align-content: start;
+}
+@media (pointer: coarse) {
+  .date-control {
+    --calendar-width: 44px;
+  }
+  .date-input .date-control input[type="text"] {
+    min-height: 46px;
+    font-size: 16px;
+  }
+}

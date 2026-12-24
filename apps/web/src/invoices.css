@@ -1,0 +1,981 @@
+.invoice-name {
+  flex: 1;
+  min-width: min(190px, 100%);
+}
+.invoice-note {
+  white-space: pre-wrap;
+}
+.invoice-region {
+  min-width: 0;
+  scroll-margin-block-start: 14px;
+}
+.invoice-dashboard,
+.invoice-detail,
+.invoice-editor {
+  container: invoices / inline-size;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+:is(.invoice-dashboard, .invoice-detail, .invoice-editor) {
+  & .ui-heading h1 {
+    font-size: 23px;
+    font-weight: 675;
+  }
+  & button:not(.ui-tabs button, .invoice-document button),
+  & .invoice-footer span {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+  }
+  & .ph {
+    flex-shrink: 0;
+  }
+  & button.primary {
+    font-size: 13px;
+    font-weight: 650;
+    min-height: 37px;
+    padding: 7px 14px;
+  }
+  & button:disabled {
+    background: var(--soft);
+    color: var(--muted);
+    cursor: not-allowed;
+    filter: none;
+  }
+  & .ui-tabs[data-variant="segmented"] {
+    border: 1px solid var(--line);
+    gap: 2px;
+  }
+  & .ui-tabs[data-variant="segmented"] button {
+    min-height: 28px;
+    padding: 5px 10px;
+    border-radius: 6px;
+  }
+  & .ui-tabs[data-variant="segmented"] button[aria-pressed="true"] {
+    box-shadow:
+      0 1px 4px #2c180020,
+      inset 0 0 0 1px var(--line);
+  }
+}
+.invoice-perspective-note {
+  margin: 0 0 12px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.invoice-period-hint {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* Separate available work from issued amounts in the selected currency. */
+.invoice-overview {
+  display: grid;
+  grid-template-columns: minmax(145px, 26%) minmax(0, 1fr);
+  gap: 10px;
+  --invoice-unbilled: light-dark(#445e9d, #a9bffb);
+  --invoice-open: light-dark(#a44d16, #f5b378);
+  --invoice-paid: light-dark(#326b56, #86c8a9);
+}
+.invoice-totals {
+  display: grid;
+  gap: 9px;
+}
+.invoice-totals > div,
+.invoice-chart {
+  border: 1px solid var(--line);
+  background: var(--card);
+  border-radius: 12px;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+.invoice-totals > div {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  padding: 9px 15px;
+}
+.invoice-totals small {
+  font-size: 11px;
+  line-height: 1.3;
+}
+.invoice-totals strong {
+  /* Keep a long currency prefix and the cents together on compact cards. */
+  font-size: clamp(14px, min(16cqi, 165cqi / var(--characters)), 27px);
+  font-weight: 620;
+  line-height: 1.2;
+  letter-spacing: -0.045em;
+  color: var(--ink);
+}
+.invoice-chart {
+  padding: 11px 14px;
+}
+.invoice-chart > .row {
+  min-height: 29px;
+}
+.invoice-chart h2,
+.invoice-work-title h2 {
+  font-size: 14px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+.invoice-chart h2 .select-trigger {
+  width: auto;
+  min-height: 28px;
+  padding: 3px 7px;
+  font-size: 12px;
+  border-radius: 6px;
+}
+.invoice-chart .ui-tabs[data-variant="segmented"] {
+  background: var(--bg);
+  border: none;
+  border-radius: 7px;
+  padding: 2px;
+  width: fit-content;
+}
+.invoice-chart .ui-tabs[data-variant="segmented"] button {
+  flex: none;
+  white-space: nowrap;
+  font-size: 11px;
+  padding: 3px 8px;
+  min-height: 24px;
+}
+.invoice-chart .ui-tabs[data-variant="segmented"] button[aria-pressed="true"] {
+  color: var(--accent);
+  background: var(--soft);
+  box-shadow: none;
+}
+.invoice-axis {
+  --plot-height: 102px;
+  display: flex;
+  margin-top: 12px;
+  gap: 8px;
+  font-size: 11px;
+}
+.invoice-scale {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  text-align: right;
+  height: calc(var(--plot-height) + 12px);
+  margin-top: -6px;
+}
+.invoice-months {
+  flex: 1;
+  display: grid;
+  position: relative;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  min-width: 0;
+  min-height: calc(var(--plot-height) + 20px);
+  background: repeating-linear-gradient(to bottom, var(--line) 0 1px, transparent 1px calc(var(--plot-height) / 2))
+    top / 100% calc(var(--plot-height) + 1px) no-repeat;
+}
+.invoice-months > span,
+.invoice-months > button {
+  flex-direction: column;
+  align-self: end;
+  line-height: 15px;
+  text-align: center;
+  font-weight: 450;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  padding: 0;
+}
+.invoice-months > button:is(:hover, [aria-pressed="true"]) {
+  color: var(--ink);
+  background: var(--soft);
+}
+.invoice-months > button[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.invoice-months > small {
+  position: absolute;
+  inset: calc(var(--plot-height) / 2) auto auto 50%;
+  transform: translate(-50%, -50%);
+  background: var(--card);
+  padding: 4px 8px;
+  white-space: nowrap;
+}
+.invoice-bar {
+  display: flex;
+  flex-direction: column;
+  justify-content: end;
+  height: var(--plot-height);
+  width: min(25px, 61%);
+}
+.invoice-bar > span {
+  min-height: 2px;
+}
+.invoice-bar > span:first-child {
+  border-radius: 3px 3px 0 0;
+}
+.invoice-unbilled {
+  background: repeating-linear-gradient(135deg, transparent 0 3px, var(--card) 3px 4px) var(--invoice-unbilled);
+}
+.invoice-open {
+  background: var(--invoice-open);
+}
+.invoice-paid {
+  background: var(--invoice-paid);
+}
+.invoice-legend,
+.invoice-legend span,
+.invoice-pages {
+  display: flex;
+  align-items: center;
+  justify-content: end;
+  flex-wrap: wrap;
+  gap: 5px 12px;
+  font-size: 11px;
+}
+.invoice-legend {
+  margin-top: 6px;
+  min-height: 16px;
+}
+.invoice-legend span {
+  gap: 5px;
+}
+.invoice-legend .invoice-private {
+  margin-right: auto;
+  justify-content: start;
+  flex-wrap: nowrap;
+}
+.invoice-legend i {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+}
+.invoice-activity-note {
+  margin-top: 6px;
+  font-size: 11px;
+  text-align: right;
+}
+
+.invoice-filters {
+  margin: 19px 0 10px;
+}
+.invoice-filters input[type="search"] {
+  width: min(220px, 100%);
+  min-height: 34px;
+}
+.invoice-list {
+  width: 100%;
+  table-layout: fixed;
+  text-align: left;
+  border-spacing: 0;
+  font-size: 12px;
+  line-height: 1.32;
+}
+.invoice-list th {
+  padding: 9px 4px;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 500;
+  background: var(--card);
+}
+.invoice-list th:first-child {
+  border-radius: 7px 0 0 7px;
+}
+.invoice-list th:last-child {
+  text-align: right;
+  border-radius: 0 7px 7px 0;
+  padding-right: 29px;
+}
+.invoice-list :is(td, th):first-child {
+  padding-left: 10px;
+}
+.invoice-list th:is(:first-child, :nth-child(2)) {
+  width: 13%;
+}
+.invoice-list th:nth-child(3) {
+  width: 22%;
+}
+.invoice-list th:nth-child(4) {
+  width: 17%;
+}
+.invoice-list th:nth-child(5) {
+  width: 15%;
+}
+.invoice-list :is(th, td):nth-child(5),
+.invoice-list td:last-child {
+  text-align: right;
+}
+.invoice-list tr {
+  position: relative;
+}
+.invoice-list tbody tr:is(:hover, :focus-within) {
+  background: var(--panel-alt);
+}
+.invoice-list td {
+  border-bottom: 1px solid var(--line);
+  height: 49px;
+  padding: 7px 4px;
+}
+.invoice-list td:last-child {
+  padding-right: 21px;
+}
+.invoice-list small {
+  font-size: 11px;
+  margin-top: 2px;
+}
+.invoice-list strong {
+  font-weight: 620;
+  font-size: 12.5px;
+}
+.invoice-list .invoice-date {
+  text-decoration: underline dotted var(--control-edge);
+  text-underline-offset: 4px;
+  position: relative;
+  z-index: 1;
+  border: none;
+  background: transparent;
+  font-weight: 400;
+  padding: 3px 0;
+  color: inherit;
+  text-align: inherit;
+}
+.invoice-list .invoice-id {
+  text-align: left;
+  background: none;
+  border: none;
+  border-radius: 3px;
+  padding: 0;
+  color: inherit;
+  overflow-wrap: anywhere;
+}
+.invoice-id[aria-expanded="true"] .ph {
+  transform: rotate(90deg);
+}
+.invoice-list .invoice-original td {
+  text-align: left;
+  background: var(--panel-alt);
+  padding: 10px;
+}
+/* Expand the keyboard-accessible ID button to the row. The separate next
+   action and exact issue date stay above it. */
+.invoice-id::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.invoice-id .ph {
+  position: absolute;
+  right: 3px;
+  top: calc(50% - 7px);
+  color: var(--muted);
+}
+.invoice-next {
+  position: relative;
+  padding: 6px 8px;
+  min-height: 28px;
+  background: var(--soft);
+  color: var(--accent);
+  border: 0;
+  border-radius: 7px;
+  font-size: 11.5px;
+  font-weight: 580;
+  line-height: 1.25;
+}
+.invoice-next[data-correction],
+.invoice-rounding {
+  background: light-dark(#fff1d9, #3b2a15);
+  color: light-dark(#7d3d03, #ffd18e);
+}
+.invoice-next:hover {
+  background: var(--accent);
+  color: var(--on);
+}
+.invoice-pages {
+  gap: 6px;
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+.invoice-pages button {
+  padding: 0;
+  width: 28px;
+  min-height: 28px;
+  border-radius: 7px;
+}
+.invoice-footer {
+  margin-top: 12px;
+  color: var(--muted);
+  font-size: 12px;
+  gap: 4px 10px;
+}
+.invoice-footer button,
+.invoice-work-title button,
+.invoice-back {
+  border: 0;
+  background: transparent;
+  font-size: 12px;
+  padding: 5px 0;
+}
+.invoice-footer button:hover,
+.invoice-work-title button:hover,
+.invoice-back:hover {
+  background: none;
+  text-decoration: underline;
+}
+.invoice-dashboard .ui-empty p {
+  max-width: 42ch;
+}
+.invoice-held:not(:has(.held-hours)) {
+  display: none;
+}
+.invoice-held details.held-hours {
+  margin: 0;
+  padding: 8px 0;
+}
+.invoice-held summary {
+  font-size: 12px;
+  font-weight: 500;
+}
+
+/* Private work selection, publication review and the issued document. */
+.invoice-detail {
+  gap: 12px;
+}
+@media screen {
+  .shell > main:has(.invoice-editor) {
+    height: 100dvh;
+    padding: 0;
+    gap: 0;
+  }
+  .shell > main:has(.invoice-editor) > .getting-started {
+    display: none;
+  }
+  .invoice-region:has(.invoice-editor) {
+    container: editor / inline-size;
+    flex: 1;
+    min-height: 0;
+  }
+  .invoice-editor {
+    --editor-pad: clamp(12px, 2cqi, 24px);
+    --dock-inset: max(16px, env(safe-area-inset-bottom));
+    --dock-space: calc(var(--dock-height, 60px) + var(--dock-inset) + 16px);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    height: 100%;
+    min-height: 0;
+  }
+  .invoice-head .perspective-header {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 12px var(--editor-pad);
+  }
+  .invoice-head .perspective-title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .invoice-head .perspective-controls {
+    grid-area: 1 / 1;
+    width: 100%;
+  }
+  .invoice-head .perspective-controls .picker-field {
+    flex: 1 1 0;
+    width: 0;
+  }
+  .invoice-head .perspective-controls button.picker-trigger:disabled {
+    background: transparent;
+    color: var(--ink);
+    cursor: default;
+  }
+  .invoice-panes {
+    grid-area: 2 / 1;
+    container-type: size;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    min-height: 0;
+    overflow-y: auto;
+    padding-bottom: var(--dock-space);
+    scroll-padding-bottom: var(--dock-space);
+    align-items: start;
+    overflow-anchor: none;
+  }
+  .invoice-inputs {
+    container: invoices / inline-size;
+    padding: var(--editor-pad);
+    gap: 16px;
+    overflow-anchor: none;
+  }
+  .invoice-inputs > * {
+    flex: none;
+  }
+  .invoice-live {
+    --paper-gap: clamp(12px, 2dvh, 24px);
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    padding: var(--paper-gap);
+    background: var(--soft);
+  }
+  .invoice-editor .invoice-live .invoice-document {
+    /* Fit the sheet inside both axes. Use the actual pane height, not the
+       monitor dimensions, so zooming and resizing keep the A4 ratio. */
+    container-name: invoice-preview;
+    flex: none;
+    margin-block: 0;
+    width: min(100%, calc((100cqh - 2 * var(--paper-gap)) * 210 / 297));
+  }
+  .invoice-editor .invoice-live .invoice-paper {
+    padding: calc(100cqi * 16 / 210);
+    font-size: 1.9cqi;
+  }
+  .invoice-inputs:focus-visible,
+  .invoice-live:focus-visible {
+    outline-offset: -2px;
+  }
+  .invoice-section-heading {
+    margin-bottom: 16px;
+  }
+  .invoice-form h2.invoice-section-heading,
+  .invoice-section-heading h2 {
+    font-size: 17px;
+    font-weight: 650;
+  }
+  @container editor (width >= 735px) {
+    .invoice-editor {
+      grid-template-columns: var(--form-width, 58%) minmax(0, 1fr);
+    }
+    .invoice-panes {
+      display: contents;
+    }
+    .invoice-inputs {
+      grid-area: 2 / 1;
+      padding-bottom: var(--dock-space);
+      scroll-padding-bottom: var(--dock-space);
+    }
+    .invoice-inputs,
+    .invoice-live {
+      overflow-y: auto;
+      overscroll-behavior: contain;
+    }
+    .invoice-live {
+      grid-area: 1 / 2 / -1 / 3;
+      container-type: size;
+    }
+    .invoice-editor .invoice-live .invoice-document {
+      width: min(100%, calc(100cqh * 210 / 297));
+    }
+  }
+  /* Share the form's grid cell, not the viewport or the preview column. */
+  .invoice-dock {
+    grid-area: 2 / 1;
+    align-self: end;
+    position: sticky;
+    bottom: var(--dock-inset);
+    margin-bottom: var(--dock-inset);
+    z-index: 2;
+    container: dock / inline-size;
+    pointer-events: none;
+  }
+  .invoice-actions {
+    pointer-events: auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    width: fit-content;
+    max-width: calc(100% - 16px);
+    margin-inline: auto;
+    padding: 7px;
+    border-radius: 17px;
+    border: 1px solid var(--line);
+    background: var(--card);
+    box-shadow:
+      0 5px 24px light-dark(#341f0526, #0008),
+      0 1px 4px #180e0314;
+  }
+  .invoice-actions .invoice-exit {
+    flex: none;
+    width: 36px;
+    min-height: 36px;
+    padding: 0;
+    border-color: transparent;
+  }
+  .invoice-actions small {
+    width: 102px;
+    line-height: 1.3;
+    text-wrap: balance;
+  }
+  .invoice-actions .ui-tabs {
+    width: fit-content;
+    flex-wrap: nowrap;
+  }
+  .invoice-actions .ui-tabs button {
+    flex: none;
+  }
+  .invoice-actions button {
+    white-space: nowrap;
+  }
+  @container dock (width < 470px) {
+    .invoice-actions {
+      gap: 5px;
+    }
+    .invoice-actions small {
+      width: 68px;
+      font-size: 11px;
+    }
+  }
+  @container dock (width < 410px) {
+    .invoice-actions button.primary {
+      padding-inline: 9px;
+    }
+    .invoice-actions .ui-tabs[data-variant="segmented"] button {
+      padding-inline: 6px;
+    }
+  }
+  @container dock (width < 365px) {
+    .invoice-actions {
+      flex-wrap: wrap;
+    }
+    .invoice-actions small {
+      order: 1;
+      flex-basis: 100%;
+      text-align: center;
+    }
+  }
+}
+.invoice-back {
+  align-self: start;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 550;
+}
+.invoice-save-alert {
+  display: flex;
+  padding: 8px var(--editor-pad);
+  justify-content: space-between;
+  gap: 8px;
+  align-items: center;
+  color: light-dark(#922633, #ffb9ac);
+  font-size: 12px;
+}
+.invoice-save-alert button {
+  padding: 4px 8px;
+  flex: none;
+}
+.invoice-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  border-radius: 13px;
+  padding: 12px 16px;
+  background: var(--soft);
+}
+.invoice-summary strong {
+  display: block;
+  font-size: 21px;
+  letter-spacing: -0.035em;
+  font-weight: 665;
+}
+.invoice-summary .ui-actions button:not(.primary),
+.invoice-detail .ui-actions button:not(.primary) {
+  border-color: var(--control-edge);
+}
+.invoice-detail .invoice-discard,
+.invoice-detail .invoice-discard:hover {
+  color: light-dark(#922633, #ffb9ac);
+}
+.invoice-detail .card,
+.invoice-form {
+  padding: 16px 18px;
+  background: var(--card);
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  font-size: 13px;
+}
+.invoice-detail summary {
+  width: fit-content;
+  cursor: pointer;
+  color: var(--accent);
+  font-weight: 580;
+}
+.invoice-detail details[open] > summary {
+  margin-bottom: 12px;
+}
+.invoice-detail .row label {
+  flex: 1 1 170px;
+}
+.invoice-detail > p,
+.invoice-inputs > p {
+  font-size: 12px;
+}
+.invoice-rounding {
+  padding: 10px 15px;
+  border-radius: 10px;
+}
+.invoice-fields,
+.invoice-parties {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.invoice-parties,
+.invoice-service-dates {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.invoice-form label:not(.row) {
+  font-size: 12px;
+  color: var(--ink);
+  font-weight: 600;
+  min-width: 0;
+}
+.invoice-form > label,
+.invoice-parties {
+  margin-top: 15px;
+}
+.invoice-form > small {
+  margin-top: 5px;
+}
+.invoice-form :is(input:not([type="checkbox"]), .select-trigger, textarea) {
+  font-size: 13px;
+  font-weight: 450;
+  padding: 8px;
+  min-width: 0;
+  background: var(--card);
+  border: 1px solid var(--control-edge);
+  border-radius: 8px;
+}
+.invoice-form textarea {
+  resize: vertical;
+}
+.payment-copy {
+  margin-top: 15px;
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+}
+.payment-copy > .row button {
+  font-size: 12px;
+  padding: 6px 10px;
+}
+.invoice-link-review {
+  margin-top: 10px;
+  background: var(--soft);
+  border-radius: 9px;
+  padding: 10px;
+}
+.instruction-dialog {
+  --dialog-width: 505px;
+}
+.instruction-dialog h2 + small {
+  margin-top: -7px;
+}
+.instruction-section {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.instruction-section > label {
+  justify-content: start;
+  color: var(--ink);
+  gap: 8px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.instruction-section fieldset:not([hidden]) {
+  display: grid;
+  gap: 10px;
+  margin: 10px 0 0;
+  padding: 0;
+  min-width: 0;
+  border: 0;
+}
+.instruction-section .row label {
+  flex: 1 1 152px;
+}
+.invoice-form :is(input:read-only:not([type="checkbox"]), .select-trigger:disabled) {
+  background: var(--panel-alt);
+}
+.invoice-work-title {
+  margin: 14px 0 6px;
+  gap: 3px;
+}
+.invoice-work-title button {
+  font-weight: 500;
+}
+.invoice-form .invoice-work-title button:disabled {
+  background: transparent;
+}
+
+/* Only the on-screen reading view follows appearance. The shared A4
+   document owns paper colors, size, margins and pagination in print. */
+@media screen {
+  :is(.invoice-editor, .invoice-detail) .invoice-document {
+    max-width: 720px;
+  }
+  :is(.invoice-editor, .invoice-detail) .invoice-paper {
+    color-scheme: inherit;
+    --ink: inherit;
+    --muted: inherit;
+    --accent: inherit;
+    --line: inherit;
+    background: var(--card);
+    font-size: 13px;
+    padding: clamp(14px, 6cqi, 44px);
+  }
+}
+@container invoices (max-width: 624px) {
+  .invoice-overview {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  .invoice-totals {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .invoice-totals > div {
+    padding: 9px 12px;
+  }
+  .invoice-totals strong {
+    font-size: clamp(14px, 165cqi / var(--characters), 19px);
+  }
+  .invoice-chart {
+    padding: 9px 10px;
+  }
+  .invoice-dashboard .ui-heading {
+    margin-bottom: 11px;
+  }
+  .invoice-filters {
+    margin-top: 12px;
+  }
+  .invoice-list,
+  .invoice-list tbody {
+    display: block;
+  }
+  .invoice-list thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .invoice-list tbody tr {
+    display: grid;
+    grid-template-columns: minmax(59px, 0.75fr) minmax(0, 1.35fr) minmax(78px, 1fr);
+    align-items: center;
+    gap: 3px 6px;
+    padding: 10px 15px 10px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .invoice-list tbody tr td,
+  .invoice-list tbody tr td:last-child {
+    border: 0;
+    padding: 0;
+    height: auto;
+  }
+  .invoice-list td:first-child {
+    grid-area: 1 / 1 / 4;
+  }
+  .invoice-list td:nth-child(2) {
+    grid-area: 2 / 3;
+    text-align: right;
+  }
+  .invoice-list td:nth-child(3) {
+    grid-area: 1 / 2;
+  }
+  .invoice-list td:nth-child(4) {
+    grid-area: 2 / 2;
+    color: var(--muted);
+  }
+  .invoice-list td:nth-child(5) {
+    grid-area: 1 / 3;
+  }
+  .invoice-list td:last-child {
+    grid-area: 3 / 2 / 4 / 4;
+    justify-self: end;
+  }
+  .invoice-list tbody .invoice-original td:last-child {
+    grid-area: 1 / 1 / 2 / -1;
+    justify-self: stretch;
+    padding: 8px;
+  }
+  .invoice-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .invoice-fields > label:first-child {
+    grid-column: 1 / -1;
+  }
+}
+@container invoices (max-width: 440px) {
+  .invoice-dashboard .ui-heading .ui-actions {
+    width: 100%;
+    justify-content: start;
+  }
+  .invoice-chart .invoice-scale {
+    display: none;
+  }
+  .invoice-totals {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .invoice-totals > div:first-child {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .invoice-filters {
+    gap: 5px;
+  }
+  .invoice-months {
+    letter-spacing: -0.04em;
+  }
+  .invoice-list tbody tr {
+    grid-template-columns: 61px minmax(0, 1fr) minmax(78px, auto);
+    font-size: 11.5px;
+  }
+  .invoice-form,
+  .invoice-detail .card {
+    padding: 12px;
+  }
+  .invoice-fields,
+  .invoice-parties {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .invoice-summary {
+    padding: 10px;
+  }
+}
+@media (pointer: coarse) {
+  :is(.invoice-dashboard, .invoice-editor, .invoice-detail)
+    :is(input:not([type="checkbox"]), .select-trigger, textarea) {
+    min-height: 44px;
+    font-size: 16px;
+  }
+  :is(.invoice-dashboard, .invoice-editor, .invoice-detail) button:not(.invoice-id),
+  :is(.invoice-dashboard, .invoice-editor) .ui-tabs[data-variant] button {
+    min-height: 44px;
+  }
+  .invoice-pages button {
+    width: 44px;
+  }
+}
+@media (forced-colors: active) {
+  .invoice-unbilled {
+    forced-color-adjust: none;
+    --card: Canvas;
+    --invoice-unbilled: CanvasText;
+  }
+  .invoice-open,
+  .invoice-paid {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+  .invoice-paid {
+    background: Highlight;
+  }
+  .invoice-months button[aria-pressed="true"] {
+    outline: 2px solid Highlight;
+  }
+}

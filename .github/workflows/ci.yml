@@ -1,0 +1,23 @@
+name: Pull Request Validation
+
+on:
+  pull_request:
+    branches: [main, production]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-validation-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  validation:
+    name: Validate pull request
+    uses: ./.github/workflows/validation.yml
+    with:
+      target: preview
+      domain: preview.hours.example
+      supabase-url: https://project.example.com
+      supabase-key: sb_publishable_example
+      upload-artifact: false

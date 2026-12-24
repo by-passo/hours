@@ -1,0 +1,130 @@
+.perspective-header {
+  position: sticky;
+  top: 0;
+  z-index: 8;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 8px 0 14px;
+  background: var(--bg);
+  border-bottom: 1px solid transparent;
+}
+.perspective-header:is([data-scrolled="true"], [data-pinned]) {
+  border-bottom-color: var(--line);
+}
+.perspective-title {
+  min-width: 0;
+}
+.perspective-title h1 {
+  font-size: 23px;
+  font-weight: 675;
+  line-height: 1.25;
+}
+.perspective-description {
+  display: grid;
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+.perspective-description p {
+  min-height: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+  margin: 3px 0 0;
+}
+.perspective-header[data-scrolled="true"] .perspective-description {
+  grid-template-rows: 0fr;
+  opacity: 0;
+}
+.perspective-controls {
+  justify-self: center;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  border: 1px solid var(--control-edge);
+  border-radius: 10px;
+  background: var(--card);
+  padding: 2px;
+}
+.perspective-controls .picker-field {
+  min-width: 0;
+  width: clamp(110px, 15vw, 170px);
+}
+.perspective-controls .picker-field button.picker-trigger {
+  min-height: 36px;
+  width: 100%;
+  max-width: 100%;
+  padding: 7px 9px;
+  border: 0;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.perspective-controls .picker-field button.picker-trigger:is(:hover, :focus-visible) {
+  background: var(--soft);
+}
+.perspective-controls .picker-trigger .picker-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.perspective-divider {
+  flex: none;
+  width: 1px;
+  height: 22px;
+  background: var(--line);
+}
+.perspective-actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.perspective-actions:empty {
+  display: none;
+}
+.perspective-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 37px;
+  padding: 7px 12px;
+  font-size: 12px;
+  white-space: nowrap;
+  justify-content: center;
+}
+@media screen and (width < 1020px) {
+  .perspective-header {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .perspective-title {
+    grid-area: 1 / 1;
+  }
+  .perspective-actions {
+    grid-area: 1 / 2;
+  }
+  .perspective-controls {
+    grid-area: 2 / 1 / 3 / -1;
+    width: min(100%, 380px);
+  }
+  .perspective-controls .picker-field {
+    flex: 1 1 0;
+    width: 0;
+  }
+}
+@media (pointer: coarse) {
+  .perspective-controls .picker-field button.picker-trigger,
+  .perspective-actions button {
+    min-height: 44px;
+  }
+}
+@media screen and (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  .perspective-description {
+    transition:
+      grid-template-rows 200ms var(--motion-ease),
+      opacity 150ms var(--motion-ease);
+  }
+}
