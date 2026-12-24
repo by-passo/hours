@@ -54,7 +54,7 @@ test("a local owner only grants member access; the deployed Worker still require
     ORIGIN: origin,
     SUPABASE_URL: "https://supabase.example",
     SUPABASE_PUBLISHABLE_KEY: "",
-    DATABASE_URL: "",
+    HYPERDRIVE: { connectionString: "" },
     ASSETS: { fetch: async () => new Response(null, { status: 404 }) }
   });
   expect(hosted.status).toBe(401);

@@ -33,20 +33,20 @@ For a branch release, the target-specific web and Worker build is uploaded with 
 
 5. Under **Settings → Environments**, enter these four **environment secrets** twice: once in `preview` and once in `production`. Use the same unprefixed names with each target's own values. Don’t use repository-wide secrets, `VITE_` variables or committed files.
 
-| Secret                  | Source and use                                                                                                                                                                                               |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `DATABASE_URL`          | Supabase → Connect. The Worker uses this project's TLS Postgres connection string, not the HTTPS API URL. Use the direct database host or shared pooler with the matching `postgres.<project-ref>` username. |
-| `SUPABASE_ACCESS_TOKEN` | Supabase account access token for CLI project access and migrations. Not an API publishable key or service-role key.                                                                                         |
-| `SUPABASE_DB_PASSWORD`  | Database password for the target Supabase project, used by the CLI.                                                                                                                                          |
-| `CLOUDFLARE_API_TOKEN`  | Token scoped to the intended Cloudflare account and zone with Worker deployment and custom-domain permissions.                                                                                               |
+| Secret                  | Source and use                                                                                                                                             |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`          | Supabase → Connect. Supply the project's Postgres credentials via direct host or pooler URL. Only the release step reads this URL to provision Hyperdrive. |
+| `SUPABASE_ACCESS_TOKEN` | Supabase account access token for CLI project access and migrations. Not an API publishable key or service-role key.                                       |
+| `SUPABASE_DB_PASSWORD`  | Database password for the target Supabase project, used by the CLI.                                                                                        |
+| `CLOUDFLARE_API_TOKEN`  | Token scoped to the intended Cloudflare account and zone with Worker deployment and custom-domain permissions.                                             |
 
-The Worker connection must own the private `hours` schema and be able to handle the account-deletion transaction. Use a dedicated Hours project, not an Auth project shared with other apps.
+Add **Account → Hyperdrive → Edit** to the deployment token. Upload the verified Supabase root CA to Cloudflare as a CA certificate and set the repository variable `SUPABASE_CA_ID` to its ID. The Worker connection must own the private `hours` schema and be able to handle the account-deletion transaction. Use a dedicated Hours project, not an Auth project shared with other apps.
 
 The workflows map the repository variables to the corresponding build and Worker settings. Do not configure separate `VITE_*` values in GitHub. For the optional Umami integration, use `https://analytics.passo.works` and a public website ID; leave preview analytics off or use its own website ID. `MCP_CLIENTS` is for applications connecting to **Passo Hours**, not for connecting an agent to Notion.
 
 **Extension distribution is separate.** The pipeline builds and tests WXT but does not publish the extension. For a distribution build set `WXT_WORKSPACE_URL` to the target's public HTTPS origin when running `pnpm --filter @hours/extension build`; otherwise the extension defaults to localhost.
 
-The release checks the Worker database URL against the selected Supabase project reference, both project references and domains against each other, and the selected API URL against its reference. It fails before migrations when configuration is missing or mismatched. Secrets are scoped to the release steps. Wrangler receives the database URL through a mode-0600 file in the runner's temporary directory, removed after the command; it is never put in the source tree or artifact.
+The release checks database and Auth project identity and environment isolation before migrations. Deployment creates or validates `passo-hours-<target>` in Hyperdrive, using the direct project host with `verify-full` and no query caching so revocations are immediate. The zero IDs in `wrangler.jsonc` are for offline validation only. Wrangler receives the verified binding ID, not the database URL. Rotate Hyperdrive credentials alongside the GitHub secrets when changing a database password. Verify that a synthetic invalid bearer posted to `/api/portal` returns 401, not 500, before promotion.
 
 ## Operational boundaries
 

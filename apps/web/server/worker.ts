@@ -1,6 +1,7 @@
 import { supabaseApi, type SupabaseEnv } from "./supabase.ts";
 
-interface Env extends SupabaseEnv {
+interface Env extends Omit<SupabaseEnv, "DATABASE_URL"> {
+  HYPERDRIVE: { connectionString: string };
   ASSETS: { fetch: (req: Request) => Promise<Response> };
 }
 export default {
@@ -8,6 +9,7 @@ export default {
     const url = new URL(req.url);
     if (url.origin !== env.ORIGIN) return new Response(null, { status: 403 });
     if (!/^\/(api\/|mcp$|token$|\.well-known\/)/.test(url.pathname)) return env.ASSETS.fetch(req);
-    return supabaseApi(req, env);
+    // The binding supplies a request-local connection. Hyperdrive verifies origin TLS.
+    return supabaseApi(req, { ...env, DATABASE_URL: env.HYPERDRIVE.connectionString }, { ssl: false });
   }
 };

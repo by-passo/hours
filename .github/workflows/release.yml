@@ -115,6 +115,7 @@ jobs:
           pnpm exec supabase db push --remote="$SUPABASE_PROJECT_REF" --yes
       - name: Deploy validated Worker and web assets
         env:
+          SUPABASE_CA_ID: ${{ vars.SUPABASE_CA_ID }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: pnpm run deploy --env "$TARGET" --prebuilt --bundle .ci-build/worker/worker.js

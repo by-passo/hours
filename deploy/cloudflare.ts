@@ -1,9 +1,9 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { isAbsolute, join, relative, sep } from "node:path";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 import { parseArgs } from "node:util";
 import { z } from "zod";
+import { ensureHyperdrive } from "./hyperdrive.ts";
 
 const { values } = parseArgs({
   options: {
@@ -33,40 +33,34 @@ const vars = {
 if (!values.prebuilt) execFileSync("vp", ["build", "apps/web"], { stdio: "inherit" });
 if (!existsSync("apps/web/dist/index.html")) throw new Error("Build the web app before deploying.");
 if (values.bundle && !existsSync(values.bundle)) throw new Error("The validated Worker bundle is missing.");
-const database = process.env.DATABASE_URL;
-if (!values["dry-run"] && !database) throw new Error("Configure DATABASE_URL as an environment secret.");
-let secretDirectory = "";
+let configPath = "wrangler.jsonc";
+if (!values["dry-run"]) {
+  if (env.VITE_SUPABASE_URL !== `https://${process.env.SUPABASE_PROJECT_REF}.supabase.co`)
+    throw new Error("Hyperdrive and Supabase Auth must use the same project.");
+  const config = JSON.parse(readFileSync(configPath, "utf8"));
+  config.env[target].hyperdrive[0].id = await ensureHyperdrive(target, process.env);
+  // Keep Wrangler's relative paths intact. Only the non-secret binding ID changes.
+  configPath = `.wrangler-${randomUUID()}.json`;
+  writeFileSync(configPath, JSON.stringify(config), { flag: "wx" });
+}
 try {
-  if (database) {
-    // The file must never enter the checkout or deployment artifact.
-    const temporaryRoot = realpathSync(process.env.RUNNER_TEMP || tmpdir());
-    const fromWorkspace = relative(realpathSync("."), temporaryRoot);
-    if (
-      !fromWorkspace ||
-      (fromWorkspace !== ".." && !fromWorkspace.startsWith(`..${sep}`) && !isAbsolute(fromWorkspace))
-    )
-      throw new Error("The deployment secret directory must be outside the workspace.");
-    secretDirectory = mkdtempSync(join(temporaryRoot, "passo-hours-deploy-"));
-    writeFileSync(join(secretDirectory, "secrets.json"), JSON.stringify({ DATABASE_URL: database }), { mode: 0o600 });
-  }
   execFileSync(
     "wrangler",
     [
       "deploy",
       ...(values.bundle ? [values.bundle, "--no-bundle"] : []),
       "--config",
-      "wrangler.jsonc",
+      configPath,
       "--env",
       target,
       "--domain",
       env.HOURS_DOMAIN,
       ...Object.entries(vars).flatMap(([name, value]) => ["--var", `${name}:${value}`]),
-      ...(database ? ["--secrets-file", join(secretDirectory, "secrets.json")] : []),
       ...(values.outdir ? ["--outdir", values.outdir] : []),
       ...(values["dry-run"] ? ["--dry-run"] : [])
     ],
-    { stdio: "inherit" }
+    { stdio: "inherit", env: { ...process.env, DATABASE_URL: undefined } }
   );
 } finally {
-  if (secretDirectory) rmSync(secretDirectory, { recursive: true, force: true });
+  if (!values["dry-run"]) rmSync(configPath, { force: true });
 }
