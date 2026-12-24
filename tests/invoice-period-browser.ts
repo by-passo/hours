@@ -264,6 +264,12 @@ try {
   await instructions.press("Control+Home");
   await instructions.pressSequentially("Personalized note");
   await instructions.press("Enter");
+  await live.getByText(/Personalized note/).waitFor();
+  await page.getByText("Draft saved", { exact: true }).waitFor();
+  const prefix = "Personalized note\n";
+  assert.equal(await instructions.evaluate((el: HTMLTextAreaElement) => el.selectionStart), prefix.length);
+  assert.equal(await instructions.inputValue(), prefix + pix);
+  assert.equal(saves.at(-1)?.instructions, prefix + pix);
   await button("Add instructions").click();
   assert(!(await dialog.getByLabel("Pix link", { exact: true }).isChecked()));
   await dialog.getByLabel("Time report link").check();
@@ -275,7 +281,7 @@ try {
   await dialog.waitFor({ state: "hidden" });
   await live.getByRole("link").nth(1).waitFor();
   const copy = await instructions.inputValue();
-  assert(copy.startsWith(`Personalized note\n${pix}\n\n`));
+  assert(copy.startsWith(`${prefix}${pix}\n\n`));
   assert(copy.endsWith("https://reports.example.test/hours"));
   const article = page.getByRole("article");
   await article.getByText("Instruções de pagamento").waitFor();

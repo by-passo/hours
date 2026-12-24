@@ -241,7 +241,10 @@ export const InvoiceEditor = component$(
     const today = localDay(now(), zone);
     const prepare = (changes: ReturnType<typeof loadDraft>) =>
       prepareDraft(changes, snapshot, rows, projects, customer, draft, today);
-    const state = useSignal(() => prepare(loadDraft(snapshot, client, rows, projects, invoice, initialProjectId)));
+    // Seed textareas once per editor. Echoing a delayed render into a field
+    // can overwrite newer keystrokes and move the caret to the end.
+    const initial = useConstant(() => loadDraft(snapshot, client, rows, projects, invoice, initialProjectId));
+    const state = useSignal(() => prepare(initial));
     const form = useSignal<HTMLDivElement>();
     const dock = useSignal<HTMLDivElement>();
     const paymentSection = useSignal<HTMLElement>();
@@ -573,7 +576,7 @@ export const InvoiceEditor = component$(
                   <textarea
                     rows={3}
                     maxLength={500}
-                    value={edit.issuerDetails}
+                    value={initial.issuerDetails}
                     onInput$={(_, el) => patch({ issuerDetails: el.value })}
                     placeholder="Address, tax ID and contact details"
                   />
@@ -584,7 +587,7 @@ export const InvoiceEditor = component$(
                     rows={3}
                     required
                     maxLength={500}
-                    value={edit.address}
+                    value={initial.address}
                     onInput$={(_, el) => patch({ address: el.value })}
                     placeholder="Client billing address and contact"
                   />
@@ -616,7 +619,7 @@ export const InvoiceEditor = component$(
                 <textarea
                   rows={3}
                   maxLength={700}
-                  value={edit.note}
+                  value={initial.note}
                   onInput$={(_, el) => patch({ note: el.value })}
                   placeholder="Optional"
                 />

@@ -1,4 +1,4 @@
-import { component$, useId, useSignal } from "@qwik.dev/core";
+import { component$, useConstant, useId, useSignal } from "@qwik.dev/core";
 import { instructionLimit, Invalid, type BillingClient } from "../../../packages/contracts/index.ts";
 import { field, formHandler } from "../../../packages/ui/common.tsx";
 import { DateInput } from "../../../packages/ui/date-input.tsx";
@@ -23,6 +23,7 @@ export const PaymentInstructions = component$(({ client, language, text, today, 
   const id = useId();
   const dialog = useSignal<HTMLDialogElement>();
   const textarea = useSignal<HTMLTextAreaElement>();
+  const initialText = useConstant(() => text);
   const locale = useSignal(language);
   const error = useSignal("");
   const defaults = paymentDefaults(client);
@@ -83,7 +84,7 @@ export const PaymentInstructions = component$(({ client, language, text, today, 
         rows={Math.min(14, Math.max(4, text.split("\n").length + 1))}
         required
         maxLength={instructionLimit}
-        value={text}
+        value={initialText}
         onInput$={(_, el) => change$(el.value, language)}
         placeholder="Write your own instructions or add payment and reference links."
       />
@@ -101,21 +102,25 @@ export const PaymentInstructions = component$(({ client, language, text, today, 
           autocomplete="off"
           preventdefault:submit
           onSubmit$={formHandler((data) => {
-            if (!text.trim() && !enabled.payment && !enabled.pix && !enabled.key) {
+            const input = textarea.value!;
+            const existing = input.value.trimEnd();
+            if (!existing && !enabled.payment && !enabled.pix && !enabled.key) {
               error.value = "Choose a payment method or write instructions before adding a reference link.";
               return;
             }
             const fields = Object.fromEntries(Array.from(data.keys(), (name) => [name, field(data, name).trim()]));
             try {
               const copy = buildPaymentCopy(locale.value, client.currency, fields);
-              const result = [text.trimEnd(), copy].filter(Boolean).join("\n\n");
+              const result = [existing, copy].filter(Boolean).join("\n\n");
               if (result.length > instructionLimit) {
                 error.value = `Shorten the instructions to ${instructionLimit} characters.`;
                 return;
               }
+              // Only the helper writes the field; ordinary typing stays browser-owned.
+              input.value = result;
               change$(result, locale.value);
               dialog.value?.close();
-              textarea.value?.focus();
+              input.focus();
             } catch (e) {
               error.value = e instanceof Invalid ? e.message : "Check the details and try again.";
             }

@@ -281,7 +281,8 @@ export async function checkClockify(page: Page, origin: string) {
     await button("Add instructions").click();
     const helper = page.getByRole("dialog", { name: "Add instructions" });
     await helper.getByLabel("Payment link", { exact: true }).check();
-    await helper.getByLabel("Payment URL").fill(`https://pay.example.test/${week}`);
+    const paymentUrl = `https://pay.example.test/${week}`;
+    await helper.getByLabel("Payment URL").fill(paymentUrl);
     await helper.getByLabel("Accepted methods").fill("Card or ACH");
     await helper.getByLabel("Pix link", { exact: true }).check();
     await helper.getByLabel("Pix URL").fill(`https://pay.example.test/pix/${week}`);
@@ -298,12 +299,14 @@ export async function checkClockify(page: Page, origin: string) {
       await page.screenshot({ path: `${process.env.DELTA_SCRATCH_DIR}/payment-instructions.png` });
     await button("Insert instructions").click();
     await helper.waitFor({ state: "hidden" });
+    // The dialog closes before Qwik renders the new instructions in the editor and preview.
+    const preview = page.getByRole("article", { name: "Invoice preview" });
+    await preview.getByRole("link", { name: paymentUrl, exact: true }).waitFor();
     const copy = await instructions.inputValue();
     assert(copy.includes("5.10") && copy.includes("Card or ACH"));
     assert(copy.includes("Jan 8, 2024"), "A typed US quote date must reach the invoice as January 8");
     assert.equal(copy.includes("outstanding invoices"), week === "08");
     assert.equal(copy.includes("time tracked"), week === "15");
-    const preview = page.getByRole("article", { name: "Invoice preview" });
     await preview.getByText(`Consulting week ${week}`).waitFor();
     assert(!/Private/.test(await preview.innerText()));
     if (week === "08") {
