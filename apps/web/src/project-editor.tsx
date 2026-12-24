@@ -4,76 +4,19 @@ import { field, formHandler, type Send } from "../../../packages/ui/common.tsx";
 import { formatAmount, parseAmount } from "../../../packages/ui/money.ts";
 import { BillableSwitch, RateField, rateFrom } from "../../../packages/ui/rate-field.tsx";
 import { Select } from "../../../packages/ui/select.tsx";
-import { cycleLabels, nextReview, projectCycle, type Cycle } from "./project-work.ts";
-
-const cycles = Object.entries(cycleLabels).map(([id, label]) => ({ id, label }));
-const date = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", timeZone: "UTC" });
-
-function updateInput(project: Project, cycle: Cycle, cycleAnchor?: string) {
-  const { id, revision = 0, name, color, budget, cost, billableByDefault = !!project.rates.length } = project;
-  return { id, revision, name, color, budget, cost, billableByDefault, cycle, cycleAnchor };
-}
-
-function Anchor({ value }: { value?: string }) {
-  return (
-    <label>
-      First review date
-      <input name="anchor" type="date" value={value} required />
-    </label>
-  );
-}
-
-type CycleProps = { project: Project; today: string; send: Send };
-export const ProjectCycle = component$(({ project, today, send }: CycleProps) => {
-  const choosing = useSignal(false);
-  const saving = useSignal(false);
-  const cycle = projectCycle(project);
-  const review = nextReview(today, cycle, project.cycleAnchor);
-  async function save(next: Cycle, anchor?: string) {
-    saving.value = true;
-    if (await send("update_project", updateInput(project, next, anchor))) choosing.value = false;
-    saving.value = false;
-  }
-  return (
-    <div class="project-schedule">
-      <Select
-        label="Billing cycle"
-        showLabel
-        options={cycles}
-        value={choosing.value ? "fortnightly" : cycle}
-        disabled={saving.value}
-        change$={(next) => {
-          if (next === "fortnightly") choosing.value = true;
-          else if (next === cycle) choosing.value = false;
-          else return save(next as Cycle);
-        }}
-      />
-      {choosing.value ? (
-        <form preventdefault:submit onSubmit$={formHandler((data) => save("fortnightly", field(data, "anchor")))}>
-          <Anchor />
-          <button class="primary" disabled={saving.value}>
-            Save
-          </button>
-          <button type="button" disabled={saving.value} onClick$={() => (choosing.value = false)}>
-            Cancel
-          </button>
-        </form>
-      ) : (
-        <span role="status">{review ? `Next review · ${date.format(new Date(review))}` : "No scheduled review"}</span>
-      )}
-    </div>
-  );
-});
+import { defaultCycle, projectCycle, type Cycle } from "../../../packages/billing/calendar.ts";
+import { CycleFields } from "./billing-cycle.tsx";
 
 type EditorProps = {
   project?: Project;
   clientId?: string;
   clients: Client[];
+  today: string;
   send: Send;
   done$: () => void;
 };
 
-export const ProjectEditor = component$(({ project, clientId, clients, send, done$ }: EditorProps) => {
+export const ProjectEditor = component$(({ project, clientId, clients, today, send, done$ }: EditorProps) => {
   // Capture the revision with the fields being edited. A background refresh
   // must not authorize saving an old form against a more recent revision.
   const original = useConstant(() => project);
@@ -82,7 +25,7 @@ export const ProjectEditor = component$(({ project, clientId, clients, send, don
   const schedule = useSignal<Cycle | undefined>(original && projectCycle(original));
   const saving = useSignal(false);
   const client = clients.find((c) => c.id === selected.value);
-  const cycle = client ? (schedule.value ?? (billable.value ? "weekly" : "off")) : "off";
+  const cycle = client ? (schedule.value ?? defaultCycle(billable.value)) : "off";
   const code = client?.currency;
   return (
     <form
@@ -146,15 +89,14 @@ export const ProjectEditor = component$(({ project, clientId, clients, send, don
       {client && !original && billable.value && <RateField key={client.id} currency={code} />}
       <div class="project-fields">
         {client && (
-          <Select
-            label="Billing cycle"
-            showLabel
-            value={cycle}
-            options={cycles}
-            change$={(next) => (schedule.value = next as Cycle)}
+          <CycleFields
+            key="billing-cycle"
+            cycle={cycle}
+            anchor={original?.cycleAnchor}
+            today={today}
+            change$={(next) => (schedule.value = next)}
           />
         )}
-        {cycle === "fortnightly" && <Anchor value={original?.cycleAnchor} />}
         <label>
           Budget in hours
           <input

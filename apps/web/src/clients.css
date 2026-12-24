@@ -141,19 +141,13 @@
 }
 .clients .client-card .client-project {
   display: flex;
-  justify-content: space-between;
   width: 100%;
-  padding: 8px 1px;
+  justify-content: space-between;
+  padding: 8px 2px;
   border-top: 1px solid var(--line);
   border-radius: 0;
   text-align: left;
   color: var(--ink);
-}
-.client-project > span:last-child {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  flex: none;
 }
 .client-buttons {
   flex-wrap: wrap;

@@ -70,3 +70,17 @@ test("drafts and incomplete issue snapshots do not expose a print action", async
     expect(html).not.toContain("Note");
   }
 });
+
+test("the language and standalone HTTPS links belong to the invoice, not a live client profile", async () => {
+  const html = await preview({
+    ...invoice,
+    instructionLanguage: "pt",
+    instructions:
+      "Pague via Pix:\nhttps://example.test/one\njavascript:alert(1)\nhttps://example.test/portal#private\n<em>Note</em>"
+  });
+  expect(html).toContain("Instruções de pagamento");
+  expect(html).toContain('href="https://example.test/one"');
+  expect(html).toContain('rel="noopener noreferrer"');
+  expect(html).not.toMatch(/href="(?:javascript:|https:\/\/example\.test\/portal)/);
+  expect(html).toContain("&lt;em&gt;Note&lt;/em&gt;");
+});

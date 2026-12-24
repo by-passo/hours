@@ -7,6 +7,7 @@ import { digest } from "../packages/contracts/digest.ts";
 import worker from "../apps/web/server/worker.ts";
 import { lineAmount } from "../packages/billing/index.ts";
 import { empty } from "../packages/contracts/index.ts";
+import { exportWorkspace, readWorkspaceFile, restoreTarget } from "../packages/import/workspace.ts";
 
 const pg = new PGlite();
 const db: Database = (fn) =>
@@ -64,6 +65,141 @@ test("round only after adding exact seconds", () => {
   expect(lineAmount(1, 1800)).toBe(1);
 });
 
+const restore = (owner: string, input: unknown, operation = crypto.randomUUID()) =>
+  api(
+    new Request(origin + "/api/member", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${owner}` },
+      body: JSON.stringify({ action: "restore_workspace", input, operation })
+    }),
+    db,
+    { ...config, user: async (id) => ({ id, email: "destination@example.test" }) }
+  );
+
+test("workspace restore copies records once, never the account, grants or operation history", async () => {
+  const source = crypto.randomUUID();
+  const destination = crypto.randomUUID();
+  await member(source, "start_workspace", { name: "Example", zone: "UTC", context: { goal: "invoicing" } });
+  await member(source, "set_issuer", { name: "Business", zone: "UTC" });
+  const imported = await (
+    await member(source, "import_clockify", {
+      source: "History",
+      account: { workspaceId: "source-workspace", userId: "source-user" },
+      rows: [1, 2].map((line) => ({
+        kind: "time",
+        line,
+        sourceId: `time-${line}`,
+        client: "Client",
+        project: "Work",
+        currency: "USD",
+        memo: "Private",
+        billable: true,
+        billing: "unbilled",
+        confirmed: true,
+        price: 3600,
+        start: line * 3600,
+        end: (line + 1) * 3600,
+        seconds: 3600
+      }))
+    })
+  ).json();
+  const client = imported.clients[0].id;
+  await grant(source, { kind: "portal", client });
+  for (const entry of imported.entries) {
+    await member(source, "save_invoice_draft", {
+      client,
+      entries: [{ id: entry.id, revision: entry.revision }],
+      address: "Office",
+      description: "Public",
+      due: "2099-01-01",
+      instructions: "Transfer"
+    });
+  }
+  const [draft, bill] = (await (await member(source)).json()).invoices;
+  const issued = await (await member(source, "issue_invoice", { id: bill.id, revision: bill.revision })).json();
+  const invoice = issued.invoices[1];
+  await member(source, "record_payment", {
+    id: bill.id,
+    revision: invoice.revision,
+    date: invoice.issued,
+    amount: 100,
+    method: "Transfer",
+    reference: "Receipt",
+    currency: "USD"
+  });
+  const original = await (await member(source)).json();
+  expect(original.grants).toHaveLength(1);
+  const file = readWorkspaceFile(exportWorkspace(original));
+  expect(file.workspace.invoices[1].balance).toBe(3500);
+  const input = { file, target: restoreTarget(empty()), confirm: true };
+  const operation = crypto.randomUUID();
+  const response = await restore(destination, input, operation);
+  expect(response.status).toBe(200);
+  const copy = await response.json();
+  expect(copy).toMatchObject({
+    accountId: destination,
+    accountEmail: "destination@example.test",
+    grants: [],
+    activity: [{ action: "restore_workspace" }],
+    profile: original.profile,
+    issuer: original.issuer,
+    clockify: original.clockify,
+    counters: original.counters,
+    invoices: original.invoices,
+    projects: original.projects,
+    clients: original.clients,
+    entries: original.entries
+  });
+  expect((await restore(destination, input, operation)).status).toBe(200);
+  expect((await restore(destination, input)).status).toBe(400);
+  const second = await (await member(destination, "issue_invoice", { id: draft.id, revision: draft.revision })).json();
+  expect(second.invoices[0].number).toMatch(/-002$/);
+  expect((await (await restore(destination, input, operation)).json()).invoices).toEqual(second.invoices);
+  expect((await (await member(source)).json()).invoices).toEqual(original.invoices);
+  const ledger = await pg.query("select result from hours.operations where owner=$1 and operation=$2", [
+    destination,
+    operation
+  ]);
+  expect(ledger.rows).toEqual([{ result: { restored: true } }]);
+});
+
+test("workspace restore fails closed on stale setup, occupied accounts, active grants and invalid files", async () => {
+  const owner = crypto.randomUUID();
+  const data = { ...empty(), profile: { name: "Imported" } };
+  const file = readWorkspaceFile(exportWorkspace(data));
+  const input = { file, target: restoreTarget(empty()), confirm: true };
+  expect((await member(owner, "restore_workspace", input)).status).toBe(400);
+  expect((await call("/api/member", "", { action: "restore_workspace", input })).status).toBe(401);
+  expect((await restore(owner, { ...input, confirm: false })).status).toBe(400);
+  expect((await restore(owner, { ...input, file: { ...file, version: 2 } })).status).toBe(400);
+  for (const change of [{ grants: [] }, { accountId: owner }, { issuer: { ...data.issuer, zone: "Invalid/Zone" } }]) {
+    expect((await restore(owner, { ...input, file: { ...file, workspace: { ...data, ...change } } })).status).toBe(400);
+  }
+  const fresh = await (await member(owner)).json();
+  expect(fresh.activity).toEqual([]);
+  expect(fresh.profile).toBeUndefined();
+  const shell = await (await member(owner, "start_workspace", { name: "Current", zone: "UTC" })).json();
+  expect((await restore(owner, input)).status).toBe(400);
+  const approved = { ...input, target: restoreTarget(shell) };
+  const extension = await grant(owner, { kind: "extension" });
+  expect(
+    (
+      await call("/api/extension", extension, {
+        action: "restore_workspace",
+        input: approved,
+        operation: crypto.randomUUID()
+      })
+    ).status
+  ).toBe(400);
+  expect((await restore(owner, approved)).status).toBe(400);
+  const connected = await (await member(owner)).json();
+  await member(owner, "revoke", connected.grants[0].id);
+  expect((await restore(owner, approved)).status).toBe(200);
+  const after = await (await member(owner, "create_client", { name: "Existing", address: "", currency: "USD" })).json();
+  expect((await restore(owner, { ...input, target: restoreTarget(after) })).status).toBe(400);
+  expect(await (await member(owner)).json()).toMatchObject({ profile: data.profile, clients: after.clients });
+});
+
 test("a session crossing weeks is billed once in the period where it started", async () => {
   const owner = crypto.randomUUID();
   await member(owner, "start_workspace", {
@@ -115,6 +251,68 @@ test("a session crossing weeks is billed once in the period where it started", a
     (await member(owner, "save_invoice_draft", { ...reserved, from: earlier.from, through: earlier.through })).status
   ).toBe(400);
   expect((await member(owner, "issue_invoice", { id: state.invoices[0].id, revision: 1 })).status).toBe(200);
+});
+
+test("autosaved work stays private and unnumbered until payment details and link review are complete", async () => {
+  const owner = crypto.randomUUID();
+  const setup = await member(owner, "start_workspace", {
+    name: "Workspace",
+    zone: "UTC",
+    client: "Client",
+    project: "Design",
+    currency: "USD",
+    price: 6000
+  });
+  const { clients, projects } = await setup.json();
+  const client = clients[0].id;
+  await member(owner, "set_issuer", { name: "Issuer", zone: "UTC" });
+  const portal = await grant(owner, { kind: "portal", client });
+  const work = await member(owner, "add_entry", {
+    project: projects[0].id,
+    rate: projects[0].rates[0].id,
+    start: 100,
+    end: 3700,
+    memo: "Private",
+    billable: true
+  });
+  const [entry] = (await work.json()).entries;
+  const input = {
+    client,
+    entries: [{ id: entry.id, revision: entry.revision }],
+    address: "",
+    description: "",
+    instructions: "",
+    due: "2099-01-01"
+  };
+  const operation = crypto.randomUUID();
+  const save = () => member(owner, "save_invoice_draft", input, operation);
+  expect((await save()).status).toBe(200);
+  const first = await (await save()).json();
+  expect(first.invoices).toHaveLength(1);
+  expect(first.savedDraft).toMatchObject({ id: first.invoices[0].id, revision: 1 });
+  expect(first.entries[0].invoice).toBe(first.savedDraft.id);
+  expect(first.counters).toEqual({});
+  expect(readWorkspaceFile(exportWorkspace(first)).workspace.invoices[0]).toEqual(first.invoices[0]);
+  expect((await member(owner, "issue_invoice", first.savedDraft)).status).toBe(400);
+  const draft = {
+    ...input,
+    draft: first.savedDraft,
+    address: "Office",
+    description: "Web design",
+    entries: [{ id: entry.id, revision: first.entries[0].revision }]
+  };
+  const partial = await (await member(owner, "save_invoice_draft", draft)).json();
+  expect((await member(owner, "issue_invoice", partial.savedDraft)).status).toBe(400);
+  const complete = { ...draft, draft: partial.savedDraft, instructions: "https://pay.example.test/invoice" };
+  const flagged = await (await member(owner, "save_invoice_draft", { ...complete, checkLinks: true })).json();
+  expect(readWorkspaceFile(exportWorkspace(flagged)).workspace.invoices[0].checkLinks).toBe(true);
+  expect((await member(owner, "issue_invoice", flagged.savedDraft)).status).toBe(400);
+  expect((await (await call("/api/portal", portal, {})).json()).invoices).toEqual([]);
+  expect((await member(owner, "save_invoice_draft", complete)).status).toBe(400);
+  const ready = await (await member(owner, "save_invoice_draft", { ...complete, draft: flagged.savedDraft })).json();
+  const issued = await (await member(owner, "issue_invoice", ready.savedDraft)).json();
+  expect(issued.invoices).toHaveLength(1);
+  expect(issued.invoices[0].number).toMatch(/-001$/);
 });
 
 test("a poll authenticated before deletion cannot recreate a missing workspace", async () => {
@@ -753,6 +951,7 @@ test("two invoices from Clockify stay separate, survive retries and freeze publi
     description: "Consulting",
     due: "2099-01-01",
     instructions: "Manual payment\nInclude the invoice number",
+    instructionLanguage: "pt",
     issuerDetails: "Test Street",
     note: "Thank you",
     from: "2024-01-01",
@@ -762,6 +961,10 @@ test("two invoices from Clockify stay separate, survive retries and freeze publi
   const save = (input: unknown, key?: ReturnType<typeof crypto.randomUUID>) =>
     member(owner, "save_invoice_draft", input, key);
   expect((await save({ ...draft, through: "2023-12-01" })).status).toBe(400);
+  expect((await save({ ...draft, instructions: `${origin}/portal#private` })).status).toBe(400);
+  expect((await save({ ...draft, note: `${origin}/portal#private` })).status).toBe(400);
+  expect((await save({ ...draft, description: `${origin}/portal#private` })).status).toBe(400);
+  expect((await save({ ...draft, descriptionParts: [{ field: "memo" }] })).status).toBe(400);
   expect((await save({ ...draft, entries: [] })).status).toBe(400);
   expect((await save({ ...draft, entries: [{ ...draft.entries[0], amount: 1 }] })).status).toBe(400);
   const key = crypto.randomUUID();
@@ -810,6 +1013,8 @@ test("two invoices from Clockify stay separate, survive retries and freeze publi
     from: "2024-01-01",
     through: "2024-01-07",
     note: draft.note,
+    instructions: draft.instructions,
+    instructionLanguage: draft.instructionLanguage,
     lines: [{ description: "Implementation", amount: 8192 }],
     total: 8192,
     balance: 8192

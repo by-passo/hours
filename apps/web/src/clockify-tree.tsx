@@ -3,7 +3,8 @@ import type { ClockifyTime, ImportRow } from "../../../packages/contracts/index.
 import { duration } from "../../../packages/tracking/index.ts";
 import { money } from "../../../packages/ui/common.tsx";
 import { Briefcase, CaretRight, Clock, Folder, Icon, Receipt, User } from "../../../packages/ui/icon.tsx";
-import { clientTree, count, rowKey, selectable, setChecked, type Conflicts } from "./import-review.ts";
+import { clientTree, count, rowKey, selectable, type Conflicts } from "./import-review.ts";
+import { setChecked } from "./selection.ts";
 import "./clockify-tree.css";
 
 export function timeLabel(row: ClockifyTime) {

@@ -1,5 +1,16 @@
 import { find, requireValid, type Workspace, type Command, type Work, type Entry } from "../contracts/index.ts";
 
+export function checkedZone(zone: string) {
+  // Browsers and the Worker may use different versions of IANA's alias list.
+  requireValid(/^[A-Za-z]/.test(zone), "Unknown time zone.");
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: zone });
+  } catch {
+    requireValid(false, "Unknown time zone.");
+  }
+  return zone;
+}
+
 export function localDay(seconds: number, zone: string) {
   return new Date(seconds * 1000).toLocaleDateString("sv-SE", { timeZone: zone });
 }

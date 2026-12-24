@@ -1,5 +1,6 @@
 .invoice-document {
   container-type: inline-size;
+  container-name: invoice-reader;
   width: min(100%, 210mm);
   margin-inline: auto;
 }
@@ -114,7 +115,7 @@
     border-radius: 3px;
     box-shadow: 0 3px 16px #341f050a;
   }
-  @container (width < 520px) {
+  @container invoice-reader (width < 520px) {
     .invoice-paper {
       font-size: 13px;
       padding: 14px;

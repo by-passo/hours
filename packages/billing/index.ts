@@ -8,6 +8,7 @@ import {
   type InvoiceDraft
 } from "../contracts/index.ts";
 import { localDay } from "../tracking/index.ts";
+import { containsPortalLink } from "./instructions.ts";
 
 export function invoicePrefix(name: string, current: Workspace["issuer"]) {
   // A time zone change alone must not replace a previously chosen prefix.
@@ -27,6 +28,21 @@ export function lineAmount(seconds: number, price: number) {
   const cents = Number((BigInt(seconds) * BigInt(price) + 1800n) / 3600n);
   requireValid(Number.isSafeInteger(cents), "Amount too large.");
   return cents;
+}
+
+// A single client's completed work. As on a draft with one public
+// description, combine seconds at each historical price before rounding.
+export function estimateWork(rows: { entry: Entry; price: number }[]) {
+  const prices = new Map<number, number>();
+  let seconds = 0;
+  for (const { entry, price } of rows) {
+    const elapsed = entry.end! - entry.start;
+    seconds += elapsed;
+    prices.set(price, (prices.get(price) ?? 0) + elapsed);
+  }
+  let amount = 0;
+  for (const [price, elapsed] of prices) amount += lineAmount(elapsed, price);
+  return { seconds, amount, prices: [...prices.keys()] };
 }
 
 export function nextNumber(w: Workspace, today: string) {
@@ -72,14 +88,26 @@ export function draftTotals(w: Workspace, input: InvoiceDraft) {
     groups.set(key, group);
     ids.add(e.id);
   }
-  const lines = Array.from(groups.values(), (line) => ({ ...line, amount: lineAmount(line.seconds, line.price) }));
+  const lines = Array.from(groups.values(), (line) => ({ ...line, amount: lineAmount(line.seconds, line.price) })).sort(
+    (a, b) => b.seconds - a.seconds
+  );
   const total = lines.reduce((sum, line) => sum + line.amount, 0);
   requireValid(Number.isSafeInteger(total), "Amount too large.");
   return { lines, total };
 }
 
+export function draftAction(i: Invoice, clientAddress: string, today: string) {
+  if (i.number) return;
+  if (!i.description) return "Add description";
+  if (!(i.address ?? clientAddress)) return "Add address";
+  if (!i.instructions) return "Set payment";
+  if (i.checkLinks) return "Review links";
+  if (i.due < today) return "Update due date";
+}
+
 function saveDraft(w: Workspace, input: InvoiceDraft, today: string) {
   const { entries, draft, ...fields } = input;
+  requireValid(!containsPortalLink(input), "Remove the private portal link before saving.");
   const client = find(w.clients, fields.client);
   requireValid(client.currency, "Set a currency and rate before billing.");
   const old = draft && find(w.invoices, draft.id, draft.revision);
@@ -149,10 +177,15 @@ export function billing(w: Workspace, c: Command, now: number) {
       w.invoices.splice(w.invoices.indexOf(invoice), 1);
       return { id: invoice.id, discarded: true };
     }
+    requireValid(!containsPortalLink(invoice), "Remove the private portal link before issuing.");
     const client = find(w.clients, invoice.client);
-    const address = invoice.address || client.address;
+    const address = invoice.address ?? client.address;
     requireValid(
-      w.issuer.name && address && invoice.due >= today && client.currency === invoice.currency,
+      !draftAction(invoice, client.address, today),
+      "Complete the draft and review payment links before issuing."
+    );
+    requireValid(
+      w.issuer.name && client.currency === invoice.currency,
       "Check issuer, client address, currency and due date."
     );
     const reserved = w.entries.filter((e) => e.invoice === invoice.id);
@@ -191,6 +224,7 @@ export function billing(w: Workspace, c: Command, now: number) {
     );
     w.counters[next.month] = next.sequence;
     invoice.number = next.number;
+    delete invoice.descriptionParts;
     Object.assign(invoice, { issued: today, issuer: w.issuer.name, recipient: client.name, address });
   }
   const { id, number, balance, currency, total } = invoice;

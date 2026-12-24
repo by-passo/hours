@@ -1,4 +1,6 @@
 import { component$ } from "@qwik.dev/core";
+import { invoiceLink } from "../billing/instructions.ts";
+import type { InvoiceDraft } from "../contracts/index.ts";
 import { duration } from "../tracking/index.ts";
 import { money } from "./common.tsx";
 import "./invoice-document.css";
@@ -20,12 +22,27 @@ export type InvoiceDocumentModel = {
   total: number;
   note?: string;
   instructions: string;
+  instructionLanguage?: InvoiceDraft["instructionLanguage"];
 };
 
 const dateFormat = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "UTC" });
 
 function calendarDate(date?: string) {
   return date ? <time dateTime={date}>{dateFormat.format(new Date(date))}</time> : "Pending";
+}
+
+// A standalone HTTPS address remains visible on paper and clickable in
+// browser-generated PDFs. Never interpret arbitrary user text as markup.
+export function instructionText(text: string) {
+  return text.split(/^(https:\/\/[^\s]+)$/gim).map((part, index) =>
+    index % 2 && invoiceLink(part) ? (
+      <a key={index} href={part} target="_blank" rel="noopener noreferrer">
+        {part}
+      </a>
+    ) : (
+      part
+    )
+  );
 }
 
 export const InvoiceDocument = component$(({ invoice }: { invoice: InvoiceDocumentModel }) => {
@@ -98,8 +115,8 @@ export const InvoiceDocument = component$(({ invoice }: { invoice: InvoiceDocume
         )}
         {invoice.instructions && (
           <section>
-            <h3>Payment instructions</h3>
-            <p>{invoice.instructions}</p>
+            <h3>{invoice.instructionLanguage === "pt" ? "Instruções de pagamento" : "Payment instructions"}</h3>
+            <p>{instructionText(invoice.instructions)}</p>
           </section>
         )}
       </article>

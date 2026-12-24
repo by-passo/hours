@@ -105,8 +105,8 @@ test("shared progress aggregates only this client's billable work and never incr
   const data = portalData(workspace(), "client", at, true);
   expect(data.invoices).toHaveLength(1);
   expect(data.invoices[0].balance).toBe(1500);
-  const { weeks, projects } = data.progress!;
-  expect(weeks.slice(-2)).toEqual(["2026-03-02", "2026-03-09"]);
+  const { projects } = data.progress!;
+  expect(projects[0].periods.slice(-2).map((p) => p.from)).toEqual(["2026-03-02", "2026-03-09"]);
   expect(projects).toHaveLength(2);
   expect(projects[0].hours).toEqual([0, 0, 0, 900, 2700]);
   expect(projects[0].estimate).toEqual({ seconds: 1800, amount: 1000, running: false });
@@ -115,4 +115,18 @@ test("shared progress aggregates only this client's billable work and never incr
   expect(projects.flatMap((p) => p.tasks).reduce((total, t) => total + t.seconds, 0)).toBe(3600);
   expect(projects[0].tasks[0]).toMatchObject({ description: "Approved line", invoice: "ST-01" });
   expect(JSON.stringify(data)).not.toMatch(/Other|Private|secret|entryIds|revision|budget|cost/);
+});
+
+test("shared project charts keep a common axis without losing each project's schedule", () => {
+  const w = workspace();
+  w.projects[0].cycle = "monthly";
+  const mixed = portalData(w, "client", at, true).progress!.projects;
+  expect(mixed.map((p) => p.cycle)).toEqual(["weekly", "weekly"]);
+  expect(mixed[0].detail?.hours).toEqual([0, 0, 0, 0, 3600]);
+  expect(mixed[0].detail?.tasks).toMatchObject([{ period: 4, seconds: 1800 }]);
+  w.projects[1].cycle = "monthly";
+  const monthly = portalData(w, "client", at, true).progress!.projects;
+  expect(monthly[0].cycle).toBe("monthly");
+  expect(monthly[0].periods.at(-1)?.from).toBe("2026-03-01");
+  expect(monthly[0].hours).toEqual(mixed[0].detail?.hours);
 });

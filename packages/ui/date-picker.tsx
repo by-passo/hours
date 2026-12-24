@@ -3,51 +3,64 @@ import { CalendarDots, CaretLeft, CaretRight, Icon } from "./icon.tsx";
 import "./date-picker.css";
 
 type Props = {
-  // Local day starts, in seconds. Supplying the displayed Monday–Sunday
-  // range selects the whole week while preserving the chosen day.
-  value: number;
-  today: number;
+  // Calendar dates, not instants. The caller chooses whose "today" to show.
+  value: string;
+  today: string;
+  min?: string;
+  max?: string;
+  field?: string;
+  clearable?: boolean;
   weekLabel?: string;
-  onChange$: (start: number) => void;
+  onChange$: (day: string) => void;
 };
 
 const dayLabel = new Intl.DateTimeFormat("en-US", {
   weekday: "short",
   month: "short",
   day: "numeric",
-  year: "numeric"
+  year: "numeric",
+  timeZone: "UTC"
 });
-const fullDate = new Intl.DateTimeFormat("en-US", { dateStyle: "full" });
-const monthLabel = new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric" });
-const weekday = (date: Date) => (date.getDay() + 6) % 7;
+const fullDate = new Intl.DateTimeFormat("en-US", { dateStyle: "full", timeZone: "UTC" });
+const monthLabel = new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
+const weekday = (date: Date) => (date.getUTCDay() + 6) % 7;
 
-// Construct each local day independently. Moving by 24 hours can land on
-// the wrong date, and moving one month from the 31st can skip February.
+// Work on the civil date throughout. Stepping the viewer's clock by 24 hours
+// can land on the wrong day; stepping one month from the 31st can skip February.
 function moveMonth(date: Date, delta: number) {
-  const year = date.getFullYear();
-  const month = date.getMonth() + delta;
-  const last = new Date(year, month + 1, 0).getDate();
-  return new Date(year, month, Math.min(date.getDate(), last));
+  const next = new Date(date);
+  next.setUTCMonth(date.getUTCMonth() + delta + 1, 0);
+  next.setUTCDate(Math.min(date.getUTCDate(), next.getUTCDate()));
+  return next;
 }
 
-export const DatePicker = component$(({ value, today, weekLabel, onChange$ }: Props) => {
+export const DatePicker = component$(({ value, today, min, max, field, clearable, weekLabel, onChange$ }: Props) => {
   const id = useId();
   const picker = useSignal<HTMLDivElement>();
   const trigger = useSignal<HTMLButtonElement>();
   const cursor = useSignal<Date>();
-  const selected = new Date(value * 1000);
-  const active = cursor.value ?? selected;
-  const month = active.getMonth();
-  const dateAt = (day: number) => new Date(active.getFullYear(), month, day);
+  const current = new Date(today);
+  const selected = value ? new Date(value) : current;
+  const earliest = new Date(min ?? "0001-01-01");
+  const latest = new Date(max ?? "9999-12-31");
+  const clamp = (day: Date) => (day < earliest ? earliest : day > latest ? latest : day);
+  const active = clamp(cursor.value ?? selected);
+  const month = active.getUTCMonth();
+  const dateAt = (day: number) => {
+    const date = new Date(active);
+    date.setUTCDate(day);
+    return date;
+  };
   const first = 1 - weekday(dateAt(1));
-  const label = weekLabel ?? dayLabel.format(selected);
-  const action = weekLabel ? "Choose week" : "Choose day";
+  const label = field ? `Choose ${field.toLowerCase()}` : (weekLabel ?? dayLabel.format(selected));
+  const action = field ? "Choose date" : weekLabel ? "Choose week" : "Choose day";
 
   function page(delta: number) {
-    cursor.value = moveMonth(cursor.value ?? selected, delta);
+    cursor.value = clamp(moveMonth(cursor.value ?? active, delta));
   }
-  function choose(date: Date) {
-    onChange$(date.getTime() / 1000);
+  function choose(date?: Date) {
+    if (date && (date < earliest || date > latest)) return;
+    onChange$(date ? date.toISOString().slice(0, 10) : "");
     picker.value?.hidePopover();
     trigger.value?.focus({ preventScroll: true });
   }
@@ -59,10 +72,10 @@ export const DatePicker = component$(({ value, today, weekLabel, onChange$ }: Pr
         class="date-trigger"
         popovertarget={id}
         aria-haspopup="dialog"
-        aria-label={`${action}: ${label}`}
+        aria-label={field ? undefined : `${action}: ${label}`}
       >
         <Icon icon={CalendarDots} size={17} />
-        <span aria-live="polite">{label}</span>
+        <span aria-live={field ? undefined : "polite"}>{label}</span>
       </button>
       <div
         id={id}
@@ -71,8 +84,9 @@ export const DatePicker = component$(({ value, today, weekLabel, onChange$ }: Pr
         role="dialog"
         aria-label={action}
         popover="auto"
+        stoppropagation:keydown
         onBeforeToggle$={(event) => {
-          if (event.newState === "closed") cursor.value = undefined;
+          cursor.value = event.newState === "open" ? clamp(selected) : undefined;
         }}
         onKeyDown$={(event, el) => {
           // Let Tab move first. Closing on blur would reopen the picker
@@ -85,20 +99,25 @@ export const DatePicker = component$(({ value, today, weekLabel, onChange$ }: Pr
         }}
       >
         <div class="date-month">
-          <button type="button" aria-label="Previous month" onClick$={() => page(-1)}>
+          <button type="button" aria-label="Previous month" disabled={dateAt(1) <= earliest} onClick$={() => page(-1)}>
             <Icon icon={CaretLeft} size={18} />
           </button>
           <strong id={`${id}-month`} aria-live="polite">
             {monthLabel.format(active)}
           </strong>
-          <button type="button" aria-label="Next month" onClick$={() => page(1)}>
+          <button
+            type="button"
+            aria-label="Next month"
+            disabled={moveMonth(dateAt(1), 1) > latest}
+            onClick$={() => page(1)}
+          >
             <Icon icon={CaretRight} size={18} />
           </button>
         </div>
         <div
           role="grid"
           aria-labelledby={`${id}-month`}
-          aria-activedescendant={`${id}-${active.getTime()}`}
+          aria-activedescendant={cursor.value ? `${id}-${active.getTime()}` : undefined}
           aria-multiselectable={!!weekLabel}
           tabIndex={0}
           autoFocus
@@ -114,7 +133,7 @@ export const DatePicker = component$(({ value, today, weekLabel, onChange$ }: Pr
               if (key === "PageUp" || key === "PageDown") {
                 return page((key === "PageUp" ? -1 : 1) * (event.shiftKey ? 12 : 1));
               }
-              const date = cursor.value ?? selected;
+              const date = cursor.value ?? active;
               if (key === "Enter" || key === " ") return choose(date);
               const days: Record<string, number> = {
                 ArrowLeft: -1,
@@ -124,7 +143,11 @@ export const DatePicker = component$(({ value, today, weekLabel, onChange$ }: Pr
                 Home: -weekday(date),
                 End: 6 - weekday(date)
               };
-              if (key in days) cursor.value = new Date(date.getFullYear(), date.getMonth(), date.getDate() + days[key]);
+              if (key in days) {
+                const next = new Date(date);
+                next.setUTCDate(date.getUTCDate() + days[key]);
+                cursor.value = clamp(next);
+              }
             })
           ]}
         >
@@ -135,35 +158,42 @@ export const DatePicker = component$(({ value, today, weekLabel, onChange$ }: Pr
               </span>
             ))}
           </div>
-          {Array.from({ length: 6 }, (_, row) => {
-            const start = first + row * 7;
-            const inWeek = !!weekLabel && dateAt(start) <= selected && selected < dateAt(start + 7);
-            return (
-              <div key={row} role="row">
-                {Array.from({ length: 7 }, (_, column) => {
-                  const date = dateAt(start + column);
-                  const seconds = date.getTime() / 1000;
-                  return (
-                    <div
-                      key={column}
-                      role="gridcell"
-                      id={`${id}-${date.getTime()}`}
-                      aria-label={fullDate.format(date)}
-                      aria-selected={inWeek || seconds === value}
-                      aria-current={seconds === today ? "date" : undefined}
-                      data-outside={date.getMonth() !== month}
-                      data-anchor={seconds === value}
-                      data-active={date.getTime() === active.getTime()}
-                      onClick$={() => choose(date)}
-                    >
-                      {date.getDate()}
-                    </div>
-                  );
-                })}
-              </div>
-            );
-          })}
+          {cursor.value &&
+            Array.from({ length: 6 }, (_, row) => {
+              const start = first + row * 7;
+              const inWeek = !!weekLabel && dateAt(start) <= selected && selected < dateAt(start + 7);
+              return (
+                <div key={row} role="row">
+                  {Array.from({ length: 7 }, (_, column) => {
+                    const date = dateAt(start + column);
+                    const anchor = !!value && date.getTime() === selected.getTime();
+                    return (
+                      <div
+                        key={column}
+                        role="gridcell"
+                        id={`${id}-${date.getTime()}`}
+                        aria-label={fullDate.format(date)}
+                        aria-selected={inWeek || anchor}
+                        aria-current={date.getTime() === current.getTime() ? "date" : undefined}
+                        aria-disabled={date < earliest || date > latest}
+                        data-outside={date.getUTCMonth() !== month}
+                        data-anchor={anchor}
+                        data-active={date.getTime() === active.getTime()}
+                        onClick$={() => choose(date)}
+                      >
+                        {date.getUTCDate()}
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })}
         </div>
+        {clearable && (
+          <button type="button" class="date-clear" onClick$={() => choose()}>
+            Clear date
+          </button>
+        )}
       </div>
     </Fragment>
   );

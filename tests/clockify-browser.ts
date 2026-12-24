@@ -260,34 +260,67 @@ export async function checkClockify(page: Page, origin: string) {
   await page.getByRole("button", { name: /^Filter by client:/ }).click();
   await page.getByRole("option", { name: "Studio B · USD" }).click();
   await page.getByText("03:00:00 · 2 sessions").waitFor();
+  await page.getByRole("button", { name: /Jan 2024.*\$60\.00 unbilled/ }).waitFor();
   for (const [week, sequence, total] of [
     ["08", "002", "20.00"],
     ["15", "003", "40.00"]
   ]) {
     await button("New invoice").click();
-    await page.getByRole("button", { name: new RegExp(`^2024-01-${week} –`) }).click();
+    await button("All weeks").click();
+    await page.getByLabel("With work only").check();
+    await page
+      .getByRole("dialog", { name: "All weeks" })
+      .getByRole("button", { name: new RegExp(`Jan ${Number(week)}\\D`) })
+      .click();
     await page.getByLabel("Public description").fill(`Consulting week ${week}`);
     await button("Payment").click();
     await page.getByLabel(/Bill from/).fill("Business details");
     await page.getByLabel(/Bill to/).fill("Client address");
-    await page.getByLabel("Payment instructions").fill("Transfer");
-    await button("PDF preview").click();
+    const instructions = page.getByLabel("Payment instructions", { exact: true });
+    assert.equal(await instructions.inputValue(), "");
+    await button("Add instructions").click();
+    const helper = page.getByRole("dialog", { name: "Add instructions" });
+    await helper.getByLabel("Payment link", { exact: true }).check();
+    await helper.getByLabel("Payment URL").fill(`https://pay.example.test/${week}`);
+    await helper.getByLabel("Accepted methods").fill("Card or ACH");
+    await helper.getByLabel("Pix link", { exact: true }).check();
+    await helper.getByLabel("Pix URL").fill(`https://pay.example.test/pix/${week}`);
+    await helper.getByLabel("BRL per USD").fill("5.10");
+    await helper.getByLabel("Rate date").fill("1/8/2024");
+    if (week === "08") {
+      await helper.getByLabel("Outstanding invoices link").check();
+      await helper.getByLabel("Invoice summary URL").fill("https://reports.example.test/open");
+    } else {
+      await helper.getByLabel("Time report link").check();
+      await helper.getByLabel("Time report URL").fill("https://reports.example.test/time");
+    }
+    if (process.env.DELTA_SCRATCH_DIR && week === "08")
+      await page.screenshot({ path: `${process.env.DELTA_SCRATCH_DIR}/payment-instructions.png` });
+    await button("Insert instructions").click();
+    await helper.waitFor({ state: "hidden" });
+    const copy = await instructions.inputValue();
+    assert(copy.includes("5.10") && copy.includes("Card or ACH"));
+    assert(copy.includes("Jan 8, 2024"), "A typed US quote date must reach the invoice as January 8");
+    assert.equal(copy.includes("outstanding invoices"), week === "08");
+    assert.equal(copy.includes("time tracked"), week === "15");
     const preview = page.getByRole("article", { name: "Invoice preview" });
     await preview.getByText(`Consulting week ${week}`).waitFor();
     assert(!/Private/.test(await preview.innerText()));
-    await button("Save draft").click();
-    await button("Review draft").click();
     if (week === "08") {
+      await button("Back to invoices").click();
+      await page.getByRole("button", { name: /Jan 2024.*\$40\.00 unbilled/ }).waitFor();
+      await button("Review draft").click();
       await button("Edit draft").click();
       await button("Payment").click();
+      assert.equal(await instructions.inputValue(), copy);
       await page.getByLabel("Note to client").fill("Reviewed handoff");
-      await button("Save changes").click();
-      await button("Review draft").click();
       await preview.getByText("Reviewed handoff").waitFor();
     }
-    await button("Issue invoice").click();
+    page.once("dialog", (dialog) => dialog.accept());
+    await button("Create invoice").click();
     await preview.getByText(new RegExp(`PASSO-\\d{4}-\\d{2}-${sequence}`)).waitFor();
     assert((await preview.innerText()).includes(total));
+    assert.equal(await preview.getByRole("link").count(), 3);
     await button("Print / Save as PDF").waitFor();
     await page.emulateMedia({ media: "print" });
     assert(!(await page.locator("body").innerText()).includes("Record payment"));

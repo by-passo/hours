@@ -11,6 +11,7 @@ type Props = {
   selected: Choice;
   icon?: string;
   compact?: boolean;
+  disabled?: boolean;
   matches: (query: string) => Choice[];
   change$: (id: string) => void;
   addLabel?: string;
@@ -20,7 +21,7 @@ type Props = {
 // The committed value lives outside the search box. Escape, Tab and
 // light-dismiss can discard a search without editing a form field.
 export const SearchPicker = component$(
-  ({ label, list, placeholder, selected, icon, compact, matches, change$, addLabel, add$ }: Props) => {
+  ({ label, list, placeholder, selected, icon, compact, disabled, matches, change$, addLabel, add$ }: Props) => {
     const id = useId();
     const picker = useSignal<HTMLDivElement>();
     const trigger = useSignal<HTMLButtonElement>();
@@ -48,6 +49,7 @@ export const SearchPicker = component$(
         {!compact && <label for={id}>{label}</label>}
         <button
           type="button"
+          disabled={disabled}
           id={id}
           ref={trigger}
           class="picker-trigger"
@@ -58,7 +60,7 @@ export const SearchPicker = component$(
           {icon && <Icon icon={icon} size={19} />}
           <span class="picker-name">{selected.label}</span>
           {!compact && selected.detail && <span class="picker-detail">{selected.detail}</span>}
-          <Icon icon={CaretDown} size={14} />
+          {!disabled && <Icon icon={CaretDown} size={14} />}
         </button>
         <div
           class="search-picker"
@@ -124,7 +126,7 @@ export const SearchPicker = component$(
               <div
                 role="option"
                 class="picker-option choice-option"
-                key={item.id}
+                key={`choice:${item.id}`}
                 id={`${id}-${index}`}
                 aria-selected={item.id === selected.id}
                 data-active={active.value === index}

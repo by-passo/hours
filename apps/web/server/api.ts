@@ -1,7 +1,13 @@
 import { z } from "zod";
-import { deleteAccountInput, Invalid, requireValid, find } from "../../../packages/contracts/index.ts";
+import {
+  deleteAccountInput,
+  Invalid,
+  requireValid,
+  find,
+  savedDraftTarget
+} from "../../../packages/contracts/index.ts";
 import { portalData, progressScope } from "../../../packages/billing/portal.ts";
-import { recentWeeks } from "../../../packages/billing/calendar.ts";
+import { weekStart } from "../../../packages/billing/calendar.ts";
 import { challengePattern } from "../../../packages/contracts/extension.ts";
 import { digest } from "../../../packages/contracts/digest.ts";
 import { handleMcp, tools } from "../../../packages/mcp/index.ts";
@@ -123,6 +129,8 @@ export async function api(req: Request, db: Database, config: Config): Promise<R
     rpcId = body.id;
     if (account) {
       const { id: owner, email } = account;
+      if (body.action === "restore_workspace")
+        requireValid(token && email, "Sign in to restore a workspace. Shared local mode is not private.");
       return await db(async (q) => {
         if (body.action === "delete_account") {
           // Shared local mode has neither an authenticated user nor an email.
@@ -138,6 +146,7 @@ export async function api(req: Request, db: Database, config: Config): Promise<R
           if (grant.kind === "portal") find(w.clients, grant.client);
           return Response.json(await authorize(q, owner, grant, config));
         }
+        let savedDraft;
         if (body.action === "approve_extension") {
           const { challenge } = z.strictObject({ challenge: z.string().regex(challengePattern) }).parse(body.input);
           // A web approval alone is not an access token. Only the initiating
@@ -151,8 +160,12 @@ export async function api(req: Request, db: Database, config: Config): Promise<R
           requireValid(created, "Already approved. Reopen the extension to connect.");
         } else if (body.action === "revoke")
           await q("delete from hours.grants where owner=$1 and id=$2", [owner, z.uuid().parse(body.input)]);
-        else if (body.action)
-          await execute(q, owner, "web", w, z.string().parse(body.action), body.input, body.operation);
+        else if (body.action) {
+          const result = await execute(q, owner, "web", w, z.string().parse(body.action), body.input, body.operation);
+          // On a retry the workspace can be newer than this operation. Acknowledge
+          // its exact revision rather than guessing from the first draft in the list.
+          if (body.action === "save_invoice_draft") savedDraft = savedDraftTarget.parse(result);
+        }
         const grants = await q(
           "select id,kind,label,tools,expires,last_used from hours.grants where owner=$1 and expires>now() and challenge is null",
           [owner]
@@ -161,7 +174,7 @@ export async function api(req: Request, db: Database, config: Config): Promise<R
           "select action,application,created from hours.operations where owner=$1 order by created desc limit 20",
           [owner]
         );
-        return Response.json({ ...w, grants, activity, accountId: owner, accountEmail: email });
+        return Response.json({ ...w, savedDraft, grants, activity, accountId: owner, accountEmail: email });
       });
     }
     const kind =
@@ -238,7 +251,7 @@ export async function api(req: Request, db: Database, config: Config): Promise<R
         const zone = z.string().min(1).max(100).parse(body.zone);
         try {
           if (history) new Intl.DateTimeFormat("en", { timeZone: zone });
-          else monday = recentWeeks(at, zone).boundaries.at(-2);
+          else monday = weekStart(at, zone);
         } catch {
           throw new Invalid("Choose a valid device time zone.");
         }

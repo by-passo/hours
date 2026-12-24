@@ -6,15 +6,14 @@ import { money } from "../../../packages/ui/money.ts";
 import { CaretDown, CaretRight, Icon } from "../../../packages/ui/icon.tsx";
 import { EmptyState, StatusPill } from "../../../packages/ui/primitives.tsx";
 import { invoiceStatus } from "./invoice-dashboard.tsx";
-import { issuesInWeek, projectGroups, type ProjectWeek, type ProjectWork } from "./project-work.ts";
+import { issuesInPeriod, projectGroups, type ProjectPeriod, type ProjectWork } from "./project-work.ts";
+import { periodLabel } from "./period-labels.ts";
 
 export type ProjectTab = "tasks" | "team" | "invoices";
 export type OpenInvoices = (clientId: string, invoiceId?: string, projectId?: string) => void;
 
-const date = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
-const range = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
-export const weekLabel = (first: ProjectWeek, at: number, last = first) =>
-  range.formatRange(first.start * 1000, Math.min(at, last.end - 1) * 1000);
+export const rangeLabel = (first: ProjectPeriod, today: string, last = first) =>
+  periodLabel({ from: first.from, through: last.through > today ? today : last.through });
 
 export function timeLabel(seconds: number) {
   const hours = Math.floor(seconds / 3600);
@@ -33,11 +32,12 @@ function sessionStatus(entry: Entry, invoices: Invoice[]) {
 type GroupProps = {
   project: Project;
   currency?: string;
+  date: Intl.DateTimeFormat;
   invoices: Invoice[];
   group: ReturnType<typeof projectGroups>[number];
 };
 
-const Group = component$(({ project, currency, invoices, group }: GroupProps) => {
+const Group = component$(({ project, currency, invoices, group, date }: GroupProps) => {
   const open = useSignal(false);
   return (
     <Fragment key="group">
@@ -80,22 +80,22 @@ const Group = component$(({ project, currency, invoices, group }: GroupProps) =>
   );
 });
 
-type BreakdownProps = Omit<GroupProps, "group"> & {
+type BreakdownProps = Omit<GroupProps, "group" | "date"> & {
   tab: ProjectTab;
   work: ProjectWork;
-  selected?: ProjectWeek;
-  at: number;
+  selected?: ProjectPeriod;
+  zone: string;
   today: string;
   invoices$?: OpenInvoices;
 };
 
 function ProjectInvoices({ project, work, today, selected, invoices$ }: BreakdownProps) {
-  const { bills, prior } = selected ? issuesInWeek(work.bills, selected) : { bills: work.bills, prior: false };
+  const { bills, prior } = selected ? issuesInPeriod(work.bills, selected) : { bills: work.bills, prior: false };
   return (
     <Fragment key="invoice-list">
-      {prior && <small role="status">No invoices issued this week. Showing the latest prior issue.</small>}
+      {prior && <small role="status">No invoices issued this period. Showing the latest prior issue.</small>}
       {!bills.length ? (
-        <EmptyState title={selected ? "No invoices issued by this week" : "No invoices yet"} />
+        <EmptyState title={selected ? "No invoices issued by this period" : "No invoices yet"} />
       ) : (
         <table class="project-table">
           <thead>
@@ -109,7 +109,7 @@ function ProjectInvoices({ project, work, today, selected, invoices$ }: Breakdow
           </thead>
           <tbody>
             {bills.map(({ invoice, seconds, amount }) => {
-              const title = invoice.number ?? invoice.description;
+              const title = invoice.number ?? (invoice.description || "Untitled draft");
               return (
                 <tr key={invoice.id}>
                   <th scope="row">
@@ -136,12 +136,12 @@ function ProjectInvoices({ project, work, today, selected, invoices$ }: Breakdow
 }
 
 export function ProjectBreakdown(props: BreakdownProps) {
-  const { project, invoices, currency, work, tab, selected, at } = props;
+  const { project, invoices, currency, work, tab, selected, today, zone } = props;
   if (tab === "invoices") return <ProjectInvoices {...props} />;
   const team = tab === "team";
-  const weeks = selected ? [selected] : work.weeks.toReversed().filter((week) => week.rows.length);
-  if (!weeks[0]?.rows.length)
-    return <EmptyState title={selected ? "No sessions this week" : "No sessions in this period"} />;
+  const date = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", timeZone: zone });
+  const periods = selected ? [selected] : work.periods.toReversed().filter((p) => p.rows.length);
+  if (!periods[0]?.rows.length) return <EmptyState title="No sessions in this period" />;
   return (
     <table class="project-table">
       <thead>
@@ -153,16 +153,17 @@ export function ProjectBreakdown(props: BreakdownProps) {
           <th scope="col">Est. cost</th>
         </tr>
       </thead>
-      {weeks.map((week) => (
-        <tbody key={week.start}>
+      {periods.map((period) => (
+        <tbody key={period.start}>
           <tr class="project-period">
             <th scope="rowgroup" colSpan={5}>
-              {weekLabel(week, at)} · {timeLabel(week.spent)}
+              {rangeLabel(period, today)} · {timeLabel(period.spent)}
             </th>
           </tr>
-          {projectGroups(project, week.rows, team).map((group) => (
+          {projectGroups(project, period.rows, team).map((group) => (
             <Group
               key={`${tab}:${group.title}`}
+              date={date}
               project={project}
               currency={currency}
               invoices={invoices}

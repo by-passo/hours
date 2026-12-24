@@ -28,7 +28,11 @@ const writes = {
   switch_timer: schemas.switch_timer,
   add_entry: schemas.add_entry,
   edit_entry: schemas.edit_entry,
-  save_invoice_draft: schemas.save_invoice_draft,
+  save_invoice_draft: schemas.save_invoice_draft.omit({ descriptionParts: true, checkLinks: true }).extend({
+    description: schemas.save_invoice_draft.shape.description.min(1),
+    instructions: schemas.save_invoice_draft.shape.instructions.min(1),
+    address: schemas.save_invoice_draft.shape.address.unwrap().min(1).optional()
+  }),
   issue_invoice: schemas.issue_invoice,
   discard_draft: schemas.discard_draft,
   record_payment: schemas.record_payment

@@ -7,12 +7,13 @@ import { createServer } from "vite-plus";
 import { startSupabase } from "../apps/dev-cli/src/runtime/supabase.ts";
 import { localWorkspace, localWorkspaceOrigins } from "../packages/contracts/local.ts";
 import { checkClockify } from "./clockify-browser.ts";
+import { checkWorkspaceRestore } from "./workspace-restore-browser.ts";
 
 // Exercise the hosted sign-in path with a disposable account, not the shared dev workspace.
 const { env: local } = await startSupabase({ requireAuth: true });
 const email = `hours-${crypto.randomUUID()}@example.test`;
-async function readCode() {
-  const query = new URLSearchParams({ query: `to:${email}` });
+async function readCode(recipient: string) {
+  const query = new URLSearchParams({ query: `to:${recipient}` });
   const response = await fetch(`${local.VITE_MAILPIT_URL}/api/v1/search?${query}`);
   const [message] = (await response.json()).messages;
   assert.ok(message, "Missing Passo Hours email in Mailpit");
@@ -36,6 +37,7 @@ const id = createHash("sha256")
   .replace(/./g, (c) => String.fromCharCode(97 + parseInt(c, 16)));
 const browser = await chromium.launchPersistentContext("", {
   executablePath: process.env.CHROMIUM_PATH ?? chromium.executablePath(),
+  locale: "en-US",
   timezoneId: "Europe/London",
   args: [`--disable-extensions-except=${path}`, `--load-extension=${path}`]
 });
@@ -72,7 +74,7 @@ try {
   assert.equal(await otp.evaluate((el: HTMLInputElement) => el.checkValidity()), false);
   await otp.fill(" 012345 ");
   assert.equal(await otp.evaluate((el: HTMLInputElement) => el.checkValidity()), true);
-  await otp.fill(await readCode());
+  await otp.fill(await readCode(email));
   await page.getByText("Verify", { exact: true }).click();
   await page.getByLabel("Workspace name").waitFor();
   assert.equal(await page.getByRole("button", { name: /skip|close/i }).count(), 0);
@@ -206,7 +208,11 @@ try {
   await billable.uncheck();
   await page.getByLabel("Hourly rate").waitFor({ state: "hidden" });
   await billable.check();
+  await page.getByRole("combobox", { name: "Billing cycle" }).click();
+  await page.getByRole("option", { name: "Every 14 days" }).click();
+  await page.getByLabel("First review date").fill("12/21/2026");
   await button("Review setup").click();
+  await page.getByText("Every 14 days · 2026-12-21").waitFor();
   await page.getByText("Create project").waitFor();
   await button("Import from another platform").click();
   await page.getByRole("heading", { name: "Import from another platform" }).waitFor();
@@ -215,8 +221,9 @@ try {
   await page.getByRole("button", { name: "Back", exact: true }).click();
   await button("Review setup").waitFor();
   assert.equal(await page.getByLabel("Hourly rate").inputValue(), "27.00");
+  assert.equal(await page.getByLabel("First review date").inputValue(), "12/21/2026");
   assert.equal(await zone.inputValue(), "America/Sao_Paulo");
-  await page.getByText("Review setup").click();
+  await button("Review setup").click();
   await page.getByText("Create project").click();
   await page.getByText("Calendar", { exact: true }).waitFor();
   // Jump to the next week using only the keyboard. Choosing a date moves
@@ -235,7 +242,8 @@ try {
   await button("Today").click();
   assert.equal(await weekPicker.textContent(), range);
   await page.getByRole("button", { name: "Settings", exact: true }).click();
-  await page.getByText(/not a restorable backup and does not include original documents/).waitFor();
+  await page.getByText(/Existing records can’t be overwritten/).waitFor();
+  assert.equal(await button("Restore from JSON").count(), 0);
   assert.equal(await page.getByRole("navigation").getByRole("button", { name: "MCP" }).count(), 0);
   const owner = page.locator(".workspace-owner");
   await owner.getByText("Workspace owner", { exact: true }).click();
@@ -446,33 +454,57 @@ try {
   await card.getByText("Private billing contact").waitFor();
   await card.getByRole("button", { name: "Project", exact: true }).click();
   assert.equal(await page.getByRole("combobox", { name: "Client" }).innerText(), "Example client · USD");
+  await page.getByRole("combobox", { name: "Billing cycle" }).waitFor();
   await button("Cancel").click();
-  await card.getByRole("button", { name: /Updated website/ }).click();
+  await card.waitFor();
+  assert.equal(await card.getByRole("button", { name: /Billing cycle/i }).count(), 0);
+  await card.getByRole("button", { name: "Updated website", exact: true }).click();
+  await button("Edit billing cycle: Every 14 days").click();
+  await page.getByRole("heading", { name: "Edit project" }).waitFor();
+  const firstReview = page.getByLabel("First review date");
+  assert.equal(await firstReview.inputValue(), "12/21/2026");
+  await firstReview.fill("12/24/2026");
+  await button("Save changes").click();
   await button("Edit project").click();
+  assert.equal(await firstReview.inputValue(), "12/24/2026");
+  await page.getByRole("combobox", { name: "Billing cycle" }).click();
+  await page.getByRole("option", { name: "Monthly · 1st" }).click();
+  assert.equal(await firstReview.count(), 0);
   await page.getByLabel("Budget in hours").fill("80");
   await page.getByLabel(/Private cost per hour/).fill("10");
   await button("Save changes").click();
   await button("Edit project").waitFor();
-  await page.getByRole("combobox", { name: "Billing cycle" }).click();
-  await page.getByRole("option", { name: "Monthly · 1st" }).click();
-  await page.getByRole("combobox", { name: "Billing cycle" }).getByText("Monthly · 1st").waitFor();
+  await button("Hours per month").click();
+  assert.equal(await page.getByRole("combobox", { name: "Billing cycle" }).count(), 0);
   await page.reload();
   await page.getByText("Est. internal cost", { exact: true }).waitFor();
+  await button("Edit billing cycle: Monthly · 1st").waitFor();
   await nav.getByRole("button", { name: "Clients" }).click();
   await card.getByText("Private billing contact").waitFor();
-  await card.getByText("Monthly · 1st").waitFor();
+  assert.equal(await card.getByText("Monthly · 1st").count(), 0);
   await card.getByRole("button", { name: "Invoices" }).click();
   await page.getByRole("button", { name: "Filter by client: Example client · USD" }).waitFor();
   await page.getByRole("button", { name: "New invoice" }).click();
-  await page.getByLabel("Public description").fill("Review");
+  await button("This month").waitFor();
+  const description = page.getByLabel("Public description");
+  await description.fill("Review · ");
+  await description.press("Control+End");
+  await button("Insert project").click();
+  await page.getByText("Draft saved", { exact: true }).waitFor();
+  await page.reload();
+  await button("Set payment").click();
   await page.getByRole("button", { name: "Payment", exact: true }).click();
   assert.equal(await page.getByLabel(/Bill to/).inputValue(), "Example address");
   await page.getByText(/The default due date is 20 days from draft creation/).waitFor();
   await page.getByLabel("Payment instructions").fill("Transfer");
-  await page.getByLabel("Due date").fill("2099-01-01");
-  await page.getByText("Save draft").click();
-  await page.getByRole("button", { name: "Review draft" }).click();
-  await page.getByText("Issue invoice").click();
+  await page.getByLabel("Due date").fill("01/01/2099");
+  await button("Back to invoices").click();
+  await button("Review draft").click();
+  await button("Edit draft").click();
+  await description.locator("[data-field=project]").waitFor();
+  await page.getByRole("article").getByText("Review · Updated website", { exact: true }).waitFor();
+  page.once("dialog", (dialog) => dialog.accept());
+  await button("Create invoice").click();
   await page
     .getByRole("article")
     .getByText(/PASSO-\d{4}-\d{2}-001/)
@@ -509,7 +541,7 @@ try {
   await page.getByRole("navigation").getByRole("button", { name: "Clients" }).click();
   const preview = page.getByRole("button", { name: /Preview portal/i });
   await preview.click();
-  await page.getByRole("heading", { name: "Hours per week" }).waitFor();
+  await page.getByRole("heading", { name: "Hours per month" }).waitFor();
   await button("Share portal").click();
   await button("Create private link").click();
   const link = await page.getByLabel("Private portal link").inputValue();
@@ -520,7 +552,7 @@ try {
   await visitor.getByRole("heading", { name: "Work in progress" }).waitFor();
   assert(!/Private task|Private billing contact|internal cost/i.test(await visitor.locator("body").innerText()));
   await visitor.getByRole("button", { name: "Tasks", exact: true }).click();
-  await visitor.getByText("Review", { exact: true }).waitFor();
+  await visitor.getByText("Review · Updated website", { exact: true }).waitFor();
   await visitor.getByRole("button", { name: "View invoice" }).click();
   await visitor.getByRole("article").getByText("Transfer", { exact: true }).waitFor();
   assert.equal(await visitor.getByText("Record payment").count(), 0);
@@ -542,6 +574,7 @@ try {
     "Passed: Supabase email OTP → setup → extension start/reopen → web stop → invoice → partial receipt → portal"
   );
   await checkClockify(page, origin);
+  await checkWorkspaceRestore(page, origin, readCode);
   assert.deepEqual(clientErrors, []);
 } catch (error) {
   for (const p of [page, popup]) console.error((await p.locator("body").innerText()).slice(0, 400));

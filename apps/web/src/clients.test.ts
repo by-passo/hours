@@ -33,7 +33,8 @@ test("client cards pair issued balances across years with only this week's avail
     { ...invoice, id: "other-currency", currency: "EUR" },
     { ...invoice, id: "other-client", currency: "EUR", client: "two", balance: 1234 }
   ];
-  const monday = new Date(2026, 11, 21).getTime() / 1000;
+  w.issuer.zone = "UTC";
+  const monday = Date.parse("2026-12-21T00:00:00Z") / 1000;
   const rate = { id: "r", name: "Hourly", price: 1800 };
   w.projects = [{ id: "p", name: "Work", color: "#abcdef", client: "one", budget: null, rates: [rate] }];
   const entry = { project: "p", rate: "r", revision: 1, billable: true, memo: "" };
@@ -44,7 +45,9 @@ test("client cards pair issued balances across years with only this week's avail
     { ...entry, id: "running", start: monday + 60, end: null }
   ];
   const totals = clientBalances(w, monday + 3600);
-  expect(totals.get("one")).toEqual({ currency: "USD", outstanding: 4321, unbilled: 1 });
-  expect(totals.get("two")).toEqual({ currency: "EUR", outstanding: 1234, unbilled: 0 });
+  expect(totals.get("one")).toEqual({ currency: "USD", outstanding: 4321, unbilled: 1, label: "Unbilled this week" });
+  expect(totals.get("two")).toMatchObject({ currency: "EUR", outstanding: 1234, unbilled: 0 });
   expect(totals.has("free")).toBe(false);
+  w.projects[0].cycle = "monthly";
+  expect(clientBalances(w, monday + 3600).get("one")).toMatchObject({ label: "Unbilled this month", unbilled: 51 });
 });

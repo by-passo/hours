@@ -21,6 +21,36 @@
   font-size: 23px;
   letter-spacing: -0.85px;
 }
+.workspace-dialog {
+  --dialog-padding: clamp(16px, 4vw, 24px);
+  width: min(var(--dialog-width, 450px), calc(100% - 32px));
+  max-height: calc(100dvh - 32px);
+  scroll-padding-bottom: 100px;
+  margin: auto;
+  padding: var(--dialog-padding);
+  border-radius: 18px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  box-shadow: 0 18px 70px #1d0f0438;
+}
+.workspace-dialog::backdrop {
+  background: #180e0373;
+  backdrop-filter: blur(2px);
+}
+dialog.workspace-dialog h2 {
+  font-size: 20px;
+  margin: 0;
+}
+.workspace-dialog .dialog-actions {
+  position: sticky;
+  bottom: calc(-1 * var(--dialog-padding));
+  background: var(--card);
+  padding-block: 12px;
+  margin-bottom: -12px;
+  border-top: 1px solid var(--line);
+}
 .sidebar {
   --pad: 12px;
   display: flex;
@@ -28,11 +58,24 @@
   position: sticky;
   top: 0;
   min-width: 0;
-  padding: 0 var(--pad);
   height: 100dvh;
-  overflow: auto;
   background: var(--panel-alt);
   border-right: 1px solid var(--line);
+}
+.sidebar-scroll {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-inline: var(--pad);
+  /* Leave room for the focus outline when tabbing through clipped links. */
+  scroll-padding-block: 4px;
+  scrollbar-gutter: stable;
+}
+.sidebar-scroll > * {
+  flex-shrink: 0;
 }
 .sidebar-heading,
 .workspace-owner {
@@ -133,44 +176,17 @@
 .sidebar .expand-timer {
   display: none;
 }
-.sidebar footer {
-  display: contents;
-}
 .sidebar-settings {
   margin-top: auto;
   padding: 20px 0;
 }
 .workspace-owner {
-  position: sticky;
-  z-index: 2;
-  bottom: 0;
   flex: none;
-  margin-inline: calc(-1 * var(--pad));
   border-top: 1px solid var(--line);
   padding: 8px var(--pad);
   background: var(--panel-alt);
   font-size: 13px;
   overflow-wrap: anywhere;
-}
-.sidebar .workspace-owner::before {
-  content: "";
-  position: absolute;
-  inset: auto 0 100%;
-  height: 24px;
-  background: linear-gradient(to top, var(--panel-alt), transparent);
-  opacity: 0;
-  pointer-events: none;
-}
-.sidebar[data-more-below] .workspace-owner {
-  border-top-color: transparent;
-}
-.sidebar[data-more-below] .workspace-owner::before {
-  opacity: 1;
-}
-@media screen and (prefers-reduced-motion: no-preference) and (forced-colors: none) {
-  .sidebar .workspace-owner::before {
-    transition: opacity 150ms var(--motion-ease);
-  }
 }
 .workspace-owner .profile-link {
   flex: 1;
@@ -219,8 +235,11 @@
   }
 }
 @media screen and (width >= 735px) {
-  .sidebar {
-    scrollbar-gutter: stable;
+  /* Keep the focused button's hint off the timer and adjoining rail controls. */
+  .sidebar-heading .ui-tooltip[popover],
+  .sidebar[data-folded="true"] .ui-tooltip[popover] {
+    position-area: right;
+    position-try-fallbacks: flip-inline;
   }
   .shell:has(.sidebar[data-folded="true"]) {
     grid-template-columns: 74px minmax(0, 1fr);
@@ -299,13 +318,16 @@
   }
   .sidebar {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr) auto auto;
     position: static;
     height: auto;
-    padding-bottom: 8px;
+    padding: 0 var(--pad) 8px;
     gap: 6px;
     border: 0;
     border-bottom: 1px solid var(--line);
+  }
+  .sidebar-scroll {
+    display: contents;
   }
   .sidebar-heading {
     min-height: 44px;
@@ -313,26 +335,22 @@
   .sidebar .sidebar-fold,
   .sidebar nav small,
   .sidebar .workspace-owner .profile-link,
-  .sidebar footer .nav-link span:not(.ph) {
+  .sidebar-settings .nav-link span:not(.ph) {
     display: none;
   }
-  .sidebar footer {
-    display: flex;
-    grid-area: 1 / 2;
-    margin: 0;
-    padding: 0;
-  }
   .sidebar-settings {
+    grid-area: 1 / 2;
+    align-self: center;
     margin: 0;
     padding: 0;
   }
   .workspace-owner {
-    position: static;
+    grid-area: 1 / 3;
     margin: 0;
     padding: 0;
     border: 0;
   }
-  .sidebar footer .nav-link {
+  .sidebar-settings .nav-link {
     padding: 5px;
   }
   .sidebar .timer-empty,
@@ -356,13 +374,13 @@
   .sidebar nav .nav-link .ph {
     display: none;
   }
-  .sidebar .composer:not(:has(input[type="datetime-local"])) {
+  .sidebar .composer:not(:has([name="minutes"])) {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
     padding: 6px 10px;
   }
-  .sidebar .composer:not(:has(input[type="datetime-local"])) .timer-clock {
+  .sidebar .composer:not(:has([name="minutes"])) .timer-clock {
     grid-area: 1 / 2;
     padding: 0;
     margin: 0;
@@ -386,7 +404,7 @@
   .sidebar .timer-memo {
     grid-column: 1/-1;
   }
-  .sidebar .composer:not(:has(input[type="datetime-local"])) .timer-clock {
+  .sidebar .composer:not(:has([name="minutes"])) .timer-clock {
     grid-area: 2 / 2;
   }
   .sidebar .timer-manual {
@@ -397,7 +415,7 @@
   .sidebar .composer:has(.timer-rate) .timer-choices {
     grid-column: 1/-1;
   }
-  .sidebar .composer:has(.timer-rate):not(:has(input[type="datetime-local"])) .timer-clock {
+  .sidebar .composer:has(.timer-rate):not(:has([name="minutes"])) .timer-clock {
     grid-area: 3 / 1 / 4 / -1;
   }
 }

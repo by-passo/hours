@@ -118,8 +118,8 @@ export const ProfileSettings = component$(({ w, send, editSetup$, delete$ }: Pro
                   })}
                 >
                   <small>
-                    Export your workspace JSON in Workspace settings first if you need a copy. It isn’t a restorable
-                    backup.
+                    Export your workspace JSON in Workspace settings first. You can restore the records in an empty
+                    account, but not your login or connections.
                   </small>
                   <label>
                     Confirm your email

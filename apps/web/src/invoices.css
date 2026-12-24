@@ -23,9 +23,7 @@
     font-weight: 675;
   }
   & button:not(.ui-tabs button, .invoice-document button),
-  & .invoice-footer span,
-  & .invoice-weeks small,
-  & .invoice-preview-note {
+  & .invoice-footer span {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -71,11 +69,12 @@
   font-size: 12px;
 }
 
-/* Activity is grouped by issue month in a single currency. */
+/* Separate available work from issued amounts in the selected currency. */
 .invoice-overview {
   display: grid;
   grid-template-columns: minmax(145px, 26%) minmax(0, 1fr);
   gap: 10px;
+  --invoice-unbilled: light-dark(#445e9d, #a9bffb);
   --invoice-open: light-dark(#a44d16, #f5b378);
   --invoice-paid: light-dark(#326b56, #86c8a9);
 }
@@ -151,6 +150,7 @@
   box-shadow: none;
 }
 .invoice-axis {
+  --plot-height: 102px;
   display: flex;
   margin-top: 12px;
   gap: 8px;
@@ -161,7 +161,7 @@
   flex-direction: column;
   justify-content: space-between;
   text-align: right;
-  height: 82px;
+  height: calc(var(--plot-height) + 12px);
   margin-top: -6px;
 }
 .invoice-months {
@@ -170,8 +170,9 @@
   position: relative;
   grid-template-columns: repeat(12, minmax(0, 1fr));
   min-width: 0;
-  min-height: 90px;
-  background: repeating-linear-gradient(to bottom, var(--line) 0 1px, transparent 1px 35px) top / 100% 71px no-repeat;
+  min-height: calc(var(--plot-height) + 20px);
+  background: repeating-linear-gradient(to bottom, var(--line) 0 1px, transparent 1px calc(var(--plot-height) / 2))
+    top / 100% calc(var(--plot-height) + 1px) no-repeat;
 }
 .invoice-months > span,
 .invoice-months > button {
@@ -195,7 +196,7 @@
 }
 .invoice-months > small {
   position: absolute;
-  inset: 35px auto auto 50%;
+  inset: calc(var(--plot-height) / 2) auto auto 50%;
   transform: translate(-50%, -50%);
   background: var(--card);
   padding: 4px 8px;
@@ -205,7 +206,7 @@
   display: flex;
   flex-direction: column;
   justify-content: end;
-  height: 70px;
+  height: var(--plot-height);
   width: min(25px, 61%);
 }
 .invoice-bar > span {
@@ -213,6 +214,9 @@
 }
 .invoice-bar > span:first-child {
   border-radius: 3px 3px 0 0;
+}
+.invoice-unbilled {
+  background: repeating-linear-gradient(135deg, transparent 0 3px, var(--card) 3px 4px) var(--invoice-unbilled);
 }
 .invoice-open {
   background: var(--invoice-open);
@@ -246,6 +250,11 @@
   width: 8px;
   height: 8px;
   border-radius: 2px;
+}
+.invoice-activity-note {
+  margin-top: 6px;
+  font-size: 11px;
+  text-align: right;
 }
 
 .invoice-filters {
@@ -430,15 +439,231 @@
 }
 
 /* Private work selection, publication review and the issued document. */
-.invoice-editor,
 .invoice-detail {
   gap: 12px;
+}
+@media screen {
+  .shell > main:has(.invoice-editor) {
+    height: 100dvh;
+    padding: 0;
+    gap: 0;
+  }
+  .shell > main:has(.invoice-editor) > .getting-started {
+    display: none;
+  }
+  .invoice-region:has(.invoice-editor) {
+    container: editor / inline-size;
+    flex: 1;
+    min-height: 0;
+  }
+  .invoice-editor {
+    --editor-pad: clamp(12px, 2cqi, 24px);
+    --dock-inset: max(16px, env(safe-area-inset-bottom));
+    --dock-space: calc(var(--dock-height, 60px) + var(--dock-inset) + 16px);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    height: 100%;
+    min-height: 0;
+  }
+  .invoice-head .perspective-header {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 12px var(--editor-pad);
+  }
+  .invoice-head .perspective-title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .invoice-head .perspective-controls {
+    grid-area: 1 / 1;
+    width: 100%;
+  }
+  .invoice-head .perspective-controls .picker-field {
+    flex: 1 1 0;
+    width: 0;
+  }
+  .invoice-head .perspective-controls button.picker-trigger:disabled {
+    background: transparent;
+    color: var(--ink);
+    cursor: default;
+  }
+  .invoice-panes {
+    grid-area: 2 / 1;
+    container-type: size;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    min-height: 0;
+    overflow-y: auto;
+    padding-bottom: var(--dock-space);
+    scroll-padding-bottom: var(--dock-space);
+    align-items: start;
+    overflow-anchor: none;
+  }
+  .invoice-inputs {
+    container: invoices / inline-size;
+    padding: var(--editor-pad);
+    gap: 16px;
+    overflow-anchor: none;
+  }
+  .invoice-inputs > * {
+    flex: none;
+  }
+  .invoice-live {
+    --paper-gap: clamp(12px, 2dvh, 24px);
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    padding: var(--paper-gap);
+    background: var(--soft);
+  }
+  .invoice-editor .invoice-live .invoice-document {
+    /* Fit the sheet inside both axes. Use the actual pane height, not the
+       monitor dimensions, so zooming and resizing keep the A4 ratio. */
+    container-name: invoice-preview;
+    flex: none;
+    margin-block: 0;
+    width: min(100%, calc((100cqh - 2 * var(--paper-gap)) * 210 / 297));
+  }
+  .invoice-editor .invoice-live .invoice-paper {
+    padding: calc(100cqi * 16 / 210);
+    font-size: 1.9cqi;
+  }
+  .invoice-inputs:focus-visible,
+  .invoice-live:focus-visible {
+    outline-offset: -2px;
+  }
+  .invoice-section-heading {
+    margin-bottom: 16px;
+  }
+  .invoice-form h2.invoice-section-heading,
+  .invoice-section-heading h2 {
+    font-size: 17px;
+    font-weight: 650;
+  }
+  @container editor (width >= 735px) {
+    .invoice-editor {
+      grid-template-columns: var(--form-width, 58%) minmax(0, 1fr);
+    }
+    .invoice-panes {
+      display: contents;
+    }
+    .invoice-inputs {
+      grid-area: 2 / 1;
+      padding-bottom: var(--dock-space);
+      scroll-padding-bottom: var(--dock-space);
+    }
+    .invoice-inputs,
+    .invoice-live {
+      overflow-y: auto;
+      overscroll-behavior: contain;
+    }
+    .invoice-live {
+      grid-area: 1 / 2 / -1 / 3;
+      container-type: size;
+    }
+    .invoice-editor .invoice-live .invoice-document {
+      width: min(100%, calc(100cqh * 210 / 297));
+    }
+  }
+  /* Share the form's grid cell, not the viewport or the preview column. */
+  .invoice-dock {
+    grid-area: 2 / 1;
+    align-self: end;
+    position: sticky;
+    bottom: var(--dock-inset);
+    margin-bottom: var(--dock-inset);
+    z-index: 2;
+    container: dock / inline-size;
+    pointer-events: none;
+  }
+  .invoice-actions {
+    pointer-events: auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    width: fit-content;
+    max-width: calc(100% - 16px);
+    margin-inline: auto;
+    padding: 7px;
+    border-radius: 17px;
+    border: 1px solid var(--line);
+    background: var(--card);
+    box-shadow:
+      0 5px 24px light-dark(#341f0526, #0008),
+      0 1px 4px #180e0314;
+  }
+  .invoice-actions .invoice-exit {
+    flex: none;
+    width: 36px;
+    min-height: 36px;
+    padding: 0;
+    border-color: transparent;
+  }
+  .invoice-actions small {
+    width: 102px;
+    line-height: 1.3;
+    text-wrap: balance;
+  }
+  .invoice-actions .ui-tabs {
+    width: fit-content;
+    flex-wrap: nowrap;
+  }
+  .invoice-actions .ui-tabs button {
+    flex: none;
+  }
+  .invoice-actions button {
+    white-space: nowrap;
+  }
+  @container dock (width < 470px) {
+    .invoice-actions {
+      gap: 5px;
+    }
+    .invoice-actions small {
+      width: 68px;
+      font-size: 11px;
+    }
+  }
+  @container dock (width < 410px) {
+    .invoice-actions button.primary {
+      padding-inline: 9px;
+    }
+    .invoice-actions .ui-tabs[data-variant="segmented"] button {
+      padding-inline: 6px;
+    }
+  }
+  @container dock (width < 365px) {
+    .invoice-actions {
+      flex-wrap: wrap;
+    }
+    .invoice-actions small {
+      order: 1;
+      flex-basis: 100%;
+      text-align: center;
+    }
+  }
 }
 .invoice-back {
   align-self: start;
   color: var(--muted);
   font-size: 13px;
   font-weight: 550;
+}
+.invoice-save-alert {
+  display: flex;
+  padding: 8px var(--editor-pad);
+  justify-content: space-between;
+  gap: 8px;
+  align-items: center;
+  color: light-dark(#922633, #ffb9ac);
+  font-size: 12px;
+}
+.invoice-save-alert button {
+  padding: 4px 8px;
+  flex: none;
 }
 .invoice-summary {
   display: flex;
@@ -485,7 +710,7 @@
   flex: 1 1 170px;
 }
 .invoice-detail > p,
-.invoice-editor > p {
+.invoice-inputs > p {
   font-size: 12px;
 }
 .invoice-rounding {
@@ -498,7 +723,8 @@
   grid-template-columns: minmax(0, 1.4fr) repeat(2, minmax(0, 1fr));
   gap: 12px;
 }
-.invoice-parties {
+.invoice-parties,
+.invoice-service-dates {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 .invoice-form label:not(.row) {
@@ -526,30 +752,52 @@
 .invoice-form textarea {
   resize: vertical;
 }
+.payment-copy {
+  margin-top: 15px;
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+}
+.payment-copy > .row button {
+  font-size: 12px;
+  padding: 6px 10px;
+}
+.invoice-link-review {
+  margin-top: 10px;
+  background: var(--soft);
+  border-radius: 9px;
+  padding: 10px;
+}
+.instruction-dialog {
+  --dialog-width: 505px;
+}
+.instruction-dialog h2 + small {
+  margin-top: -7px;
+}
+.instruction-section {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.instruction-section > label {
+  justify-content: start;
+  color: var(--ink);
+  gap: 8px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.instruction-section fieldset:not([hidden]) {
+  display: grid;
+  gap: 10px;
+  margin: 10px 0 0;
+  padding: 0;
+  min-width: 0;
+  border: 0;
+}
+.instruction-section .row label {
+  flex: 1 1 152px;
+}
 .invoice-form :is(input:read-only:not([type="checkbox"]), .select-trigger:disabled) {
   background: var(--panel-alt);
-}
-.invoice-weeks {
-  display: flex;
-  gap: 6px;
-  align-items: center;
-  flex-wrap: wrap;
-  max-height: 122px;
-  overflow: auto;
-  padding: 4px;
-  margin: 7px -4px -4px;
-}
-.invoice-weeks small {
-  margin-right: 4px;
-}
-.invoice-weeks button {
-  padding: 4px 8px;
-  border-radius: 7px;
-  font-size: 12px;
-  font-weight: 520;
-}
-.invoice-weeks button[aria-pressed="true"] {
-  border-color: var(--accent);
 }
 .invoice-work-title {
   margin: 14px 0 6px;
@@ -560,45 +808,6 @@
 }
 .invoice-form .invoice-work-title button:disabled {
   background: transparent;
-}
-.invoice-line {
-  display: grid;
-  align-items: center;
-  grid-template-columns: auto minmax(0, 1fr) minmax(76px, auto);
-  gap: 8px;
-  border-top: 1px solid var(--line);
-  padding: 9px 0;
-}
-.invoice-line:last-child {
-  padding-bottom: 0;
-}
-.invoice-line label {
-  align-self: stretch;
-  place-items: center;
-}
-.invoice-line input:not([type="checkbox"]) {
-  padding: 3px 5px;
-  min-height: 28px;
-  border-color: transparent;
-  font-weight: 550;
-}
-.invoice-line input:not([type="checkbox"]):is(:focus, :enabled:hover) {
-  border-color: var(--control-edge);
-}
-.invoice-line small {
-  padding-left: 6px;
-}
-.invoice-memo .ph {
-  vertical-align: -1px;
-  margin-right: 4px;
-}
-.invoice-line > span {
-  font-weight: 600;
-  text-align: right;
-}
-.invoice-line:has([type="checkbox"]:not(:checked)) > span {
-  color: var(--muted);
-  text-decoration: line-through;
 }
 
 /* Only the on-screen reading view follows appearance. The shared A4
@@ -624,7 +833,7 @@
     gap: 8px;
   }
   .invoice-totals {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
   .invoice-totals > div {
     padding: 9px 12px;
@@ -695,18 +904,26 @@
   .invoice-fields {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .invoice-fields > .ui-select:first-child {
+  .invoice-fields > label:first-child {
     grid-column: 1 / -1;
   }
 }
 @container invoices (max-width: 440px) {
-  .invoice-dashboard .ui-heading .ui-actions,
-  .invoice-editor .ui-heading .ui-actions {
+  .invoice-dashboard .ui-heading .ui-actions {
     width: 100%;
     justify-content: start;
   }
   .invoice-chart .invoice-scale {
     display: none;
+  }
+  .invoice-totals {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .invoice-totals > div:first-child {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
   }
   .invoice-filters {
     gap: 5px;
@@ -729,14 +946,6 @@
   .invoice-summary {
     padding: 10px;
   }
-  .invoice-line {
-    grid-template-columns: auto minmax(0, 1fr);
-  }
-  .invoice-line > span {
-    grid-column: 2;
-    text-align: left;
-    padding-left: 6px;
-  }
 }
 @media (pointer: coarse) {
   :is(.invoice-dashboard, .invoice-editor, .invoice-detail)
@@ -753,6 +962,11 @@
   }
 }
 @media (forced-colors: active) {
+  .invoice-unbilled {
+    forced-color-adjust: none;
+    --card: Canvas;
+    --invoice-unbilled: CanvasText;
+  }
   .invoice-open,
   .invoice-paid {
     forced-color-adjust: none;

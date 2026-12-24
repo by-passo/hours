@@ -1,17 +1,19 @@
 import { component$, Fragment, useSignal } from "@qwik.dev/core";
 import { hasCurrency, type Invoice } from "../../../packages/contracts/index.ts";
 import { field, formHandler, money, now, target, type Send } from "../../../packages/ui/common.tsx";
+import { DateInput } from "../../../packages/ui/date-input.tsx";
 import { AmountInput } from "../../../packages/ui/rate-field.tsx";
 import { parseAmount } from "../../../packages/ui/money.ts";
 import { duration, localDay } from "../../../packages/tracking/index.ts";
 import { InvoiceDashboard, invoiceStatus } from "./invoice-dashboard.tsx";
 import { InvoiceEditor, sheet } from "./invoice-editor.tsx";
-import { allInvoices, draftAction, workByClient } from "./invoice-overview.ts";
+import type { InvoiceGuard, SaveDraft } from "./draft-autosave.ts";
+import { allInvoices, availableWork, workByClient } from "./invoice-overview.ts";
 import { HeldHours } from "./clockify-review.tsx";
-import { BillingSetup } from "./settings.tsx";
+import { BillingSetup, type Member } from "./settings.tsx";
 import { ArrowLeft, CaretRight, Icon, Pencil, Trash } from "../../../packages/ui/icon.tsx";
 import { InvoiceDocument } from "../../../packages/ui/invoice-document.tsx";
-import { nextNumber } from "../../../packages/billing/index.ts";
+import { draftAction, nextNumber } from "../../../packages/billing/index.ts";
 import { reviewable } from "../../../packages/import/archive.ts";
 import { EmptyState, SectionHeading } from "../../../packages/ui/primitives.tsx";
 import type { PerspectiveProps } from "./perspective-header.tsx";
@@ -87,10 +89,15 @@ function documentCard(i: Invoice, send: Send, today: string, paymentOpen = false
                 Amount ({i.currency})
                 <AmountInput code={i.currency} name="amount" max={i.balance} />
               </label>
-              <label>
-                Received
-                <input type="date" name="date" required />
-              </label>
+              <DateInput
+                key="received"
+                label="Received"
+                name="date"
+                required
+                today={today}
+                min={i.issued}
+                max={today}
+              />
             </div>
             <label>
               Method
@@ -108,7 +115,10 @@ function documentCard(i: Invoice, send: Send, today: string, paymentOpen = false
   );
 }
 type InvoiceProps = PerspectiveProps & {
+  w: Member;
   send: Send;
+  saveDraft$: SaveDraft;
+  guard: InvoiceGuard;
   openImport$: () => void;
   initialInvoiceId?: string;
   returnToProject$?: () => void;
@@ -182,7 +192,12 @@ const InvoiceView = component$((props: ViewProps) => {
               <button
                 disabled={busy.value}
                 onClick$={() =>
-                  navigate$({ view: "edit", client: current.client, id: current.id, payment: !!correction })
+                  navigate$({
+                    view: "edit",
+                    client: current.client,
+                    id: current.id,
+                    payment: !!correction && !!current.description
+                  })
                 }
               >
                 <Icon icon={Pencil} size={14} />
@@ -264,10 +279,12 @@ const InvoiceView = component$((props: ViewProps) => {
         initialProjectId={perspective.project || undefined}
         payment={route.payment}
         send={send}
+        saveDraft$={props.saveDraft$}
+        guard={props.guard}
         close$={back}
-        saved$={() => {
+        created$={(id) => {
           filters.value = { ...allInvoices };
-          back();
+          navigate$({ view: "detail", id });
         }}
       />
     );
@@ -308,9 +325,6 @@ const InvoiceView = component$((props: ViewProps) => {
       </section>
     );
   const client = perspective.client;
-  const sessions = (client ? (work.get(client) ?? []) : Array.from(work.values()).flat()).filter(
-    ({ project }) => !perspective.project || project.id === perspective.project
-  );
   return (
     <div class="stack" key="overview">
       <InvoiceDashboard
@@ -318,10 +332,7 @@ const InvoiceView = component$((props: ViewProps) => {
         {...props}
         today={today}
         filters={filters}
-        available={{
-          count: sessions.length,
-          seconds: sessions.reduce((s, { entry }) => s + entry.end! - entry.start, 0)
-        }}
+        available={availableWork(w, perspective, work)}
         openImport$={openImport$}
         create$={() => {
           if (client && eligible.some((item) => item.id === client)) start(client);
@@ -331,7 +342,7 @@ const InvoiceView = component$((props: ViewProps) => {
         open$={(invoice, action) => {
           navigate$(
             action === "fix"
-              ? { view: "edit", client: invoice.client, id: invoice.id, payment: true }
+              ? { view: "edit", client: invoice.client, id: invoice.id, payment: !!invoice.description }
               : { view: "detail", id: invoice.id, payment: action === "payment" }
           );
         }}

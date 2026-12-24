@@ -1,24 +1,24 @@
 import { component$, Fragment, useSignal } from "@qwik.dev/core";
-import { shift } from "../../../packages/billing/calendar.ts";
 import type { PortalData, PublishedInvoice } from "../../../packages/billing/portal.ts";
 import { duration } from "../../../packages/tracking/index.ts";
 import { money } from "../../../packages/ui/money.ts";
-import { InvoiceDocument } from "../../../packages/ui/invoice-document.tsx";
+import { InvoiceDocument, instructionText } from "../../../packages/ui/invoice-document.tsx";
 import { ArrowLeft, Check, Icon, X } from "../../../packages/ui/icon.tsx";
 import { ProjectChip, SegmentedTabs, StatusPill } from "../../../packages/ui/primitives.tsx";
 import { Select } from "../../../packages/ui/select.tsx";
-import { WeeklyChart } from "./project-chart.tsx";
+import { ProjectChart } from "./project-chart.tsx";
+import { chartDate, periodUnit } from "./period-labels.ts";
 
 const date = new Intl.DateTimeFormat("en", { timeZone: "UTC", month: "short", day: "numeric" });
 const shortDate = (day: string) => date.format(new Date(day));
 const sections = ["Invoices", "Tasks", "Team"].map((label) => ({ label, value: label }));
 const byIssue = (a: PublishedInvoice, b: PublishedInvoice) => b.issued.localeCompare(a.issued);
 
-// A project or week can narrow the list, never the balance on an invoice.
+// A project or period can narrow the list, never the balance on an invoice.
 export const PortalOverview = component$(({ data }: { data: PortalData }) => {
   const section = useSignal("Invoices");
   const project = useSignal("");
-  const week = useSignal("");
+  const period = useSignal("");
   const detail = useSignal("");
   const history = useSignal(false);
   const { invoices, progress, currency } = data;
@@ -27,16 +27,19 @@ export const PortalOverview = component$(({ data }: { data: PortalData }) => {
   const total = open.reduce((n, i) => n + i.balance, 0);
   const all = progress?.projects ?? [];
   const selected = all.find((p) => p.name === project.value);
-  const projects = selected ? [selected] : all;
-  const weeks = progress?.weeks ?? [];
-  const index = weeks.indexOf(week.value);
-  const hours = weeks.map((_, i) => projects.reduce((sum, p) => sum + p.hours[i], 0));
+  const projects = selected ? [{ ...selected, ...selected.detail }] : all;
+  const periods = projects[0]?.periods ?? [];
+  const cycle = projects[0]?.cycle ?? "weekly";
+  const unit = periodUnit(cycle);
+  const index = periods.findIndex((p) => p.from === period.value);
+  const current = periods[index];
+  const hours = periods.map((_, i) => projects.reduce((sum, p) => sum + p.hours[i], 0));
   const tasks = projects.flatMap((p) => p.tasks.map((t) => ({ ...t, project: p.name })));
-  const visibleTasks = tasks.filter((task) => index < 0 || task.week === index);
+  const visibleTasks = tasks.filter((task) => index < 0 || task.period === index);
   const references = new Set(tasks.map((t) => t.invoice));
   const scoped = invoices.filter((i) => !selected || references.has(i.number)).sort(byIssue);
-  const matches = index < 0 ? scoped : scoped.filter((i) => i.issued >= week.value && i.issued < shift(week.value, 7));
-  const prior = index >= 0 && !matches.length ? scoped.find((i) => i.issued < week.value) : undefined;
+  const matches = !current ? scoped : scoped.filter((i) => i.issued >= current.from && i.issued <= current.through);
+  const prior = current && !matches.length ? scoped.find((i) => i.issued < current.from) : undefined;
   const list = prior ? [prior] : matches;
   const paid = list.filter((i) => !i.balance);
   const visible = [...list.filter((i) => i.balance), ...paid.slice(0, history.value ? paid.length : 2)];
@@ -63,7 +66,7 @@ export const PortalOverview = component$(({ data }: { data: PortalData }) => {
               <b>{money(r.amount, opened.currency)}</b>
             </div>
           ))}
-          {opened.balance > 0 && <p class="portal-instructions">{opened.instructions}</p>}
+          {opened.balance > 0 && <p class="portal-instructions">{instructionText(opened.instructions)}</p>}
         </section>
         <InvoiceDocument
           invoice={{
@@ -97,7 +100,7 @@ export const PortalOverview = component$(({ data }: { data: PortalData }) => {
         ) : open.length ? (
           <button
             onClick$={() => {
-              week.value = project.value = "";
+              period.value = project.value = "";
               section.value = "Invoices";
               document.querySelector(".portal-billing")?.scrollIntoView({ block: "start" });
             }}
@@ -112,7 +115,7 @@ export const PortalOverview = component$(({ data }: { data: PortalData }) => {
         <div class="portal-progress">
           <section class="card">
             <div class="row">
-              <h2>Hours per week</h2>
+              <h2>Hours per {unit}</h2>
               {all.length > 1 ? (
                 <Select
                   label="Select project"
@@ -120,7 +123,7 @@ export const PortalOverview = component$(({ data }: { data: PortalData }) => {
                   options={[{ id: "", label: "All projects" }, ...all.map((p) => ({ id: p.name, label: p.name }))]}
                   change$={(id) => {
                     project.value = id;
-                    week.value = "";
+                    period.value = "";
                     history.value = false;
                   }}
                 />
@@ -128,13 +131,13 @@ export const PortalOverview = component$(({ data }: { data: PortalData }) => {
                 all.length === 1 && <ProjectChip project={all[0]} />
               )}
             </div>
-            <WeeklyChart
-              labels={weeks.map(shortDate)}
+            <ProjectChart
+              labels={periods.map((p) => chartDate(p.from, cycle))}
               values={hours}
               label="Billable hours"
               selected={index}
               select$={(i) => {
-                week.value = index === i ? "" : weeks[i];
+                period.value = index === i ? "" : periods[i].from;
                 history.value = false;
               }}
             />
@@ -168,22 +171,22 @@ export const PortalOverview = component$(({ data }: { data: PortalData }) => {
               value={section.value}
               onChange$={(value) => {
                 section.value = value;
-                week.value = "";
+                period.value = "";
                 history.value = false;
               }}
             />
           ) : (
             <h2>Invoices</h2>
           )}
-          {index >= 0 && (
-            <button aria-label="Clear week" onClick$={() => (week.value = "")}>
-              {shortDate(week.value)} – {shortDate(shift(week.value, 6))} <Icon icon={X} size={12} />
+          {current && (
+            <button aria-label={`Clear ${unit}`} onClick$={() => (period.value = "")}>
+              {shortDate(current.from)} – {shortDate(current.through)} <Icon icon={X} size={12} />
             </button>
           )}
         </div>
         {section.value === "Invoices" ? (
           <Fragment key="invoices">
-            {prior && <p>No issue this week. Showing the most recent earlier invoice.</p>}
+            {prior && <p>No issue this {unit}. Showing the most recent earlier invoice.</p>}
             {visible.map((i) => (
               <div class="portal-row" key={i.number}>
                 <div>
@@ -229,7 +232,7 @@ export const PortalOverview = component$(({ data }: { data: PortalData }) => {
           <div class="portal-row">
             <div>
               <strong>{data.issuer || "Project team"}</strong>
-              <small>{index >= 0 ? "Billable hours this week" : "Billable hours over five weeks"}</small>
+              <small>{index >= 0 ? `Billable hours this ${unit}` : `Billable hours over five ${unit}s`}</small>
             </div>
             <strong>{duration(index >= 0 ? hours[index] : hours.reduce((a, b) => a + b, 0))}</strong>
           </div>

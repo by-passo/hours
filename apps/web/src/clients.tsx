@@ -1,14 +1,16 @@
 import { component$, useSignal, useVisibleTask$ } from "@qwik.dev/core";
 import { formatBillingAddress, type BillingAddress } from "../../../packages/contracts/address.ts";
 import { currency, type Client, type Currency, type Workspace } from "../../../packages/contracts/index.ts";
+import { commonSchedule, periodOf } from "../../../packages/billing/calendar.ts";
+import { estimateWork } from "../../../packages/billing/index.ts";
 import { field, formHandler, money, now, type Send } from "../../../packages/ui/common.tsx";
 import { ArrowUpRight, CaretRight, Icon, Pencil, Plus } from "../../../packages/ui/icon.tsx";
 import { EmptyState, ProjectChip, SectionHeading } from "../../../packages/ui/primitives.tsx";
 import { CurrencyPicker } from "../../../packages/ui/rate-field.tsx";
 import { Select } from "../../../packages/ui/select.tsx";
 import { Tooltip } from "../../../packages/ui/tooltip.tsx";
-import { reportTotals, workWeek } from "./work-week.tsx";
-import { cycleLabels, projectCycle } from "./project-work.ts";
+import { workByClient } from "./invoice-overview.ts";
+import { periodUnit } from "./period-labels.ts";
 import { BillingAddressFields } from "./billing-address.tsx";
 import "./clients.css";
 
@@ -24,12 +26,21 @@ type Props = {
 };
 
 export function clientBalances(w: Workspace, at: number) {
-  // Match Reports' local week and per-price rounding. Only issued debt is all-time.
-  const { days } = workWeek(w, at, at, { completedOnly: true });
-  const { unbilled } = reportTotals(w.clients, days);
-  const totals = new Map(
-    unbilled.map(({ client, amount }) => [client.id, { currency: client.currency, unbilled: amount, outstanding: 0 }])
-  );
+  const totals = new Map<string, { currency: Currency; unbilled: number; outstanding: number; label: string }>();
+  const work = workByClient(w);
+  const date = new Intl.DateTimeFormat("sv-SE", { timeZone: w.issuer.zone });
+  const today = date.format(at * 1000);
+  for (const { id, currency } of w.clients) {
+    if (!currency) continue;
+    const schedule = commonSchedule(w.projects.filter((p) => p.client === id && p.rates.length));
+    const from = schedule && periodOf(today, schedule).from;
+    const sessions = work.get(id) ?? [];
+    const { amount: unbilled } = estimateWork(
+      from ? sessions.filter(({ entry }) => date.format(entry.start * 1000) >= from) : sessions
+    );
+    const label = schedule ? `Unbilled this ${periodUnit(schedule.cycle)}` : "Unbilled · all time";
+    totals.set(id, { currency, unbilled, outstanding: 0, label });
+  }
   for (const invoice of w.invoices) {
     const total = totals.get(invoice.client);
     if (invoice.number && invoice.issued && total?.currency === invoice.currency) total.outstanding += invoice.balance;
@@ -315,7 +326,7 @@ export const Clients = component$(
                     <dd>{total ? money(total.outstanding, total.currency) : "—"}</dd>
                   </div>
                   <div>
-                    <dt>Unbilled this week</dt>
+                    <dt>{total?.label ?? "Unbilled"}</dt>
                     <dd>{total ? money(total.unbilled, total.currency) : "—"}</dd>
                   </div>
                 </dl>
@@ -330,7 +341,7 @@ export const Clients = component$(
                   <span>{preferences.filter(Boolean).join(" · ")}</span>
                 </div>
                 <div class="row client-projects">
-                  <h3>Projects & billing</h3>
+                  <h3>Projects</h3>
                   <button onClick$={() => newProject$(id)}>
                     <Icon icon={Plus} size={13} /> Project
                   </button>
@@ -340,10 +351,7 @@ export const Clients = component$(
                   {projects.map((project) => (
                     <button class="client-project" key={project.id} onClick$={() => project$(project.id)}>
                       <ProjectChip project={project} />
-                      <span>
-                        {cycleLabels[projectCycle(project)]}
-                        <Icon icon={CaretRight} size={12} />
-                      </span>
+                      <Icon icon={CaretRight} size={14} />
                     </button>
                   ))}
                 </div>

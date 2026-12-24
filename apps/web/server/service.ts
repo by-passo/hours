@@ -15,9 +15,11 @@ import {
   type Workspace
 } from "../../../packages/contracts/index.ts";
 import { billing, invoicePrefix } from "../../../packages/billing/index.ts";
+import { defaultCycle } from "../../../packages/billing/calendar.ts";
 import { standardName } from "../../../packages/billing/rates.ts";
-import { track } from "../../../packages/tracking/index.ts";
+import { checkedZone, track } from "../../../packages/tracking/index.ts";
 import { confirmUnbilled, importClockify } from "../../../packages/import/archive.ts";
+import { restoreWorkspace } from "../../../packages/import/workspace.ts";
 import { digest } from "../../../packages/contracts/digest.ts";
 import { formatBillingAddress } from "../../../packages/contracts/address.ts";
 
@@ -67,16 +69,6 @@ export async function deleteAccount(query: Query, owner: string, email: string) 
     // deletion. Propagate the failure out of the transaction, not the SQL.
     throw new Invalid("This installation couldn’t delete your login. No changes were saved.");
   }
-}
-function checkedZone(zone: string) {
-  // Browsers and the Worker may use different versions of IANA's alias list.
-  requireValid(/^[A-Za-z]/.test(zone), "Unknown time zone.");
-  try {
-    new Intl.DateTimeFormat("en", { timeZone: zone });
-  } catch {
-    requireValid(false, "Unknown time zone.");
-  }
-  return zone;
 }
 
 function checkClientName(w: Workspace, name: string, current?: Client) {
@@ -141,7 +133,7 @@ function createProject(w: Workspace, { price, currency, ...fields }: z.infer<typ
     id: crypto.randomUUID(),
     revision: 1,
     // Weekly means Monday. Default here, not in the schema: older replay digests omit cycle.
-    cycle: fields.cycle ?? (price ? "weekly" : "off"),
+    cycle: fields.cycle ?? defaultCycle(!!price),
     billableByDefault: !!price,
     rates: price ? [{ id: crypto.randomUUID(), name: "Standard", price }] : []
   };
@@ -174,8 +166,12 @@ function setDefaultRate(rates: Project["rates"], price: number) {
 type SetupFields = Omit<z.infer<typeof schemas.upsert_setup>, "revision" | "theme">;
 function saveSetup(
   w: Workspace,
-  { name, zone, client, project, clientId, projectId, currency, price, context }: SetupFields
+  { name, zone, client, project, clientId, projectId, currency, price, context, cycle, cycleAnchor }: SetupFields
 ) {
+  requireValid(
+    (!cycle && !cycleAnchor) || (client && project && !projectId),
+    "Use Edit project to change an existing project’s billing cycle."
+  );
   requireValid(!projectId || project, "Enter a project name.");
   requireValid(!clientId || client, "Enter a client name.");
   requireValid(!client || project, "Enter a project name for this client.");
@@ -205,7 +201,16 @@ function saveSetup(
   const projectClient =
     customer?.id ?? (client ? createClient(w, { name: client, currency: currency ?? null, address: "" }).id : null);
   if (!target)
-    return createProject(w, { name: project, price, currency, client: projectClient, color: "#ffd2a7", budget: null });
+    return createProject(w, {
+      name: project,
+      price,
+      currency,
+      client: projectClient,
+      cycle,
+      cycleAnchor,
+      color: "#ffd2a7",
+      budget: null
+    });
   checkProjectName(w, projectClient, project, target);
   target.name = project;
   target.billableByDefault = !!price;
@@ -230,6 +235,8 @@ function apply(w: Workspace, c: Command, now: number) {
       setupChanged(w);
       return result;
     }
+    case "restore_workspace":
+      return restoreWorkspace(w, c.input, now);
     case "import_clockify":
       return importClockify(w, c.input, now);
     case "confirm_unbilled":
@@ -317,6 +324,13 @@ export async function execute(
   if (prev) {
     requireValid(prev.digest === hash, "Operation ID reused.");
     return prev.result;
+  }
+  if (action === "restore_workspace") {
+    // Even an empty account may already have paired a device or approved
+    // an OAuth client. Never expose the imported records to existing grants.
+    requireValid(application === "web", "Only a signed-in owner can restore a workspace.");
+    const [grant] = await query("select 1 from hours.grants where owner=$1 and expires>now() limit 1", [owner]);
+    requireValid(!grant, "Revoke active connections in Profile before restoring.");
   }
   const result = apply(w, { action, input } as Command, Math.floor(Date.now() / 1000));
   await query("update hours.workspaces set data=$2 where owner=$1", [owner, w]);

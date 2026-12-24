@@ -46,6 +46,42 @@
   margin: 2px 0 8px;
   font-size: 16px;
 }
+.project-toolbar {
+  justify-content: flex-end;
+}
+.project-toolbar .ui-tabs {
+  margin-right: auto;
+}
+.project-cycle-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  min-height: 30px;
+  padding: 4px 10px;
+  border-radius: 99px;
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--ink);
+  background: color-mix(in srgb, var(--soft) var(--ui-hover), var(--card));
+}
+.project-cycle-chip .ph {
+  color: var(--muted);
+}
+.project-cycle-chip:is(:focus-visible, :active) {
+  --ui-hover: 100%;
+  border-color: var(--accent);
+}
+@media (hover: hover) and (pointer: fine) {
+  .project-cycle-chip:hover {
+    --ui-hover: 100%;
+  }
+  @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+    .project-cycle-chip:not(:active, :focus-visible) {
+      transition: --ui-hover var(--motion-feedback) var(--motion-ease);
+    }
+  }
+}
 .project-list {
   display: grid;
   gap: 8px;
@@ -66,43 +102,16 @@
   color: var(--muted);
   font-size: 12px;
 }
-.project-schedule,
-.project-schedule form,
-.project-schedule label,
 .project-headline {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 10px;
 }
-.project-schedule {
-  gap: 5px 12px;
-  margin-top: 11px;
-}
-.project-schedule,
-.project-schedule label:not(.row),
 .project-range,
 .project-headline {
   font-size: 12px;
   color: var(--muted);
-}
-.project-schedule form,
-.project-schedule .ui-select,
-.project-schedule label:not(.row) {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  gap: 7px;
-}
-.project-schedule input[name="anchor"],
-.project-schedule .ui-select .select-trigger,
-.project-schedule button {
-  width: auto;
-  min-height: 30px;
-  padding: 4px 7px;
-  border-radius: 8px;
-  font-size: 12px;
-  font-weight: 550;
 }
 .project-overview {
   margin: 13px 0 15px;
@@ -395,6 +404,11 @@
   }
 }
 @container projects (width < 595px) {
+  .project-toolbar .project-range {
+    order: 1;
+    flex-basis: 100%;
+    justify-content: center;
+  }
   .project-overview {
     padding: 12px 11px 0;
   }
@@ -453,6 +467,17 @@
   }
 }
 @container projects (width < 375px) {
+  .projects .perspective-header {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+  .projects .perspective-actions {
+    grid-area: 2 / 1;
+    justify-content: start;
+  }
+  .projects .perspective-controls {
+    grid-area: 3 / 1;
+  }
   .project-toolbar .ui-tabs {
     display: grid;
     width: 100%;
@@ -467,8 +492,7 @@
   }
 }
 @media (pointer: coarse) {
-  .project-schedule .ui-select .select-trigger,
-  .project-schedule button,
+  .project-cycle-chip,
   .project-range button,
   .project-clear,
   .project-table button,

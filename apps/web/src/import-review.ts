@@ -40,15 +40,6 @@ export function rowKey(row: ImportRow) {
   return `${row.kind}:${row.sourceId ?? legacy}`;
 }
 
-export function setChecked(selected: Set<string>, keys: string[], checked: boolean) {
-  const next = new Set(selected);
-  for (const key of keys) {
-    if (checked) next.add(key);
-    else next.delete(key);
-  }
-  return next;
-}
-
 export function selectable(row: ClockifyTime, conflicts?: Conflicts) {
   return reviewable(row) && !conflicts?.has(rowKey(row));
 }

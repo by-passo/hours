@@ -115,9 +115,10 @@ export const Select = component$(({ label, options, value, change$, showLabel, d
           if (el.matches(":popover-open")) el.querySelector("[data-active]")?.scrollIntoView({ block: "nearest" });
         }}
       >
+        {/* Qwik drops empty keys. Keep the "Not set" row mounted as the cursor moves. */}
         {options.map((item, index) => (
           <span
-            key={item.id}
+            key={`choice:${item.id}`}
             id={optionId(index)}
             role="option"
             class="choice-option"

@@ -15,6 +15,19 @@ const w: Member = {
   activity: [],
   profile: { name: "Sample studio", currency: "USD" },
   issuer: { name: "Sample studio", zone: "UTC", prefix: "SAMPLE" },
+  projects: [{ id: "p", client: null, name: "Personal", color: "#557755", budget: null, rates: [] }],
+  entries: [
+    {
+      id: "running",
+      project: "p",
+      memo: "Planning",
+      start: Math.floor(Date.now() / 1000) - 60,
+      end: null,
+      rate: null,
+      billable: false,
+      revision: 1
+    }
+  ],
   clients: [
     { id: "one", revision: 1, name: "New client", currency: "USD", address: "" },
     {
@@ -45,7 +58,12 @@ const server = await createServer({
   envPrefix: [],
   server: { host: "127.0.0.1", port: 0, hmr: false, cors: false }
 });
-const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
+const browser = await chromium.launch({
+  executablePath: process.env.CHROMIUM_PATH,
+  // Exercise a real scrollbar gutter, including on the folded sidebar.
+  ignoreDefaultArgs: ["--hide-scrollbars"],
+  args: ["--disable-features=OverlayScrollbar"]
+});
 const errors: string[] = [];
 const screenshot = (page: Page, name: string) =>
   process.env.DELTA_SCRATCH_DIR ? page.screenshot({ path: `${process.env.DELTA_SCRATCH_DIR}/${name}.png` }) : undefined;
@@ -265,34 +283,116 @@ try {
   await card("US client").getByRole("button", { name: "Edit US client" }).click();
   assert.equal(await street.inputValue(), "8160 S State St");
   assert.equal(await zip.inputValue(), "84047");
+  await street.press("Control+b");
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
 
-  // The owner stays at the bottom while all links can scroll out from behind it.
+  // The scrollbar, including Settings, ends above the fixed account footer.
   await page.setViewportSize({ width: 1280, height: 360 });
   const sidebar = page.locator(".sidebar");
+  const scroll = sidebar.locator(".sidebar-scroll");
+  const stop = scroll.getByRole("button", { name: "Stop timer" });
+  const settings = scroll.getByRole("button", { name: "Settings", exact: true });
   const owner = sidebar.locator(".workspace-owner");
-  await sidebar.locator("[data-overflowing]").count();
-  await page.waitForFunction(() => document.querySelector(".sidebar")?.hasAttribute("data-overflowing"));
-  const bottomBefore = (await owner.boundingBox())!.y + (await owner.boundingBox())!.height;
-  const sidebarBottom = (await sidebar.boundingBox())!.y + (await sidebar.boundingBox())!.height;
-  assert(Math.abs(bottomBefore - sidebarBottom) < 1, "Scrolling content must not show beneath the owner area");
-  await sidebar.evaluate((el) => (el.scrollTop = (el.scrollHeight - el.clientHeight) / 2));
-  const middle = (await owner.boundingBox())!;
-  assert(Math.abs(middle.y + middle.height - sidebarBottom) < 1, "Owner area must cover the bottom while scrolling");
-  await screenshot(page, "sidebar-scrolling");
-  await sidebar.evaluate((el) => (el.scrollTop = el.scrollHeight));
-  const bottomAfter = (await owner.boundingBox())!.y + (await owner.boundingBox())!.height;
-  assert(Math.abs(bottomAfter - bottomBefore) < 2, "Owner area moved while scrolling");
-  await page.waitForFunction(() => !document.querySelector(".sidebar")?.hasAttribute("data-more-below"));
-  assert.notEqual(await owner.evaluate((el) => getComputedStyle(el).borderTopColor), "rgba(0, 0, 0, 0)");
-  const settings = sidebar.getByRole("button", { name: "Settings", exact: true });
-  assert((await settings.boundingBox())!.y + (await settings.boundingBox())!.height < (await owner.boundingBox())!.y);
-  await screenshot(page, "sidebar-bottom");
+  const profile = owner.getByRole("button", { name: "Profile settings" });
+  const collapse = scroll.getByRole("button", { name: "Collapse sidebar", exact: true });
+  const expand = scroll.getByRole("button", { name: "Expand sidebar", exact: true });
+  const checkScroll = async (name: string) => {
+    await scroll.evaluate((el) => (el.scrollTop = 0));
+    assert(await scroll.evaluate((el) => el.scrollHeight > el.clientHeight && el.scrollWidth === el.clientWidth));
+    assert(await sidebar.evaluate((el) => el.scrollHeight === el.clientHeight));
+    const box = (await scroll.boundingBox())!;
+    const footer = (await owner.boundingBox())!;
+    const timer = (await stop.boundingBox())!;
+    assert(timer.y >= box.y && timer.y + timer.height <= footer.y);
+    assert(Math.abs(box.y + box.height - footer.y) < 1, "Scrollbar must end above the account");
+    assert(Math.abs(footer.y + footer.height - page.viewportSize()!.height) < 1, "Account must stay at the bottom");
+    assert(await profile.isVisible());
+    assert.equal(await owner.evaluate((el) => getComputedStyle(el, "::before").backgroundImage), "none");
+    assert.equal(await owner.evaluate((el) => getComputedStyle(el).borderTopStyle), "solid");
+    assert.notEqual(await owner.evaluate((el) => getComputedStyle(el).borderTopColor), "rgba(0, 0, 0, 0)");
+    await scroll.hover();
+    await page.mouse.wheel(0, 90);
+    await page.waitForFunction(() => document.querySelector(".sidebar-scroll")!.scrollTop > 0);
+    assert.deepEqual(await owner.boundingBox(), footer);
+    await screenshot(page, `${name}-scrolling`);
+    await scroll.evaluate((el) => (el.scrollTop = el.scrollHeight));
+    const link = (await settings.boundingBox())!;
+    assert(link.y >= box.y && link.y + link.height < footer.y);
+    assert.deepEqual(await owner.boundingBox(), footer);
+    await screenshot(page, `${name}-bottom`);
+    await settings.press("Tab");
+    assert(await profile.evaluate((el) => el.matches(":focus-visible")));
+  };
+
+  assert.equal(await sidebar.getAttribute("data-folded"), "false", "Leave Ctrl+B to text editors");
+  assert.equal(await collapse.getAttribute("aria-keyshortcuts"), "Control+B");
+  assert.equal(await collapse.getAttribute("aria-expanded"), "true");
+  await collapse.hover();
+  const hint = page.getByRole("tooltip", { name: "Collapse sidebar (Ctrl+B)" });
+  await hint.waitFor();
+  const toggle = (await collapse.boundingBox())!;
+  assert((await hint.boundingBox())!.x >= toggle.x + toggle.width, "The shortcut hint must not cover the timer");
+  await page.keyboard.press("Escape");
+  await checkScroll("sidebar");
+
+  // Toggle from the main content, even when the toggle itself is scrolled out of view.
+  const editClient = card("US client").getByRole("button", { name: "Edit US client" });
+  await editClient.focus();
+  await page.keyboard.press("Control+Shift+b");
+  await page.keyboard.down("Control");
+  await page.keyboard.down("b");
+  await expand.waitFor();
+  await page.keyboard.down("b"); // Auto-repeat must not toggle back.
+  await page.keyboard.up("b");
+  await page.keyboard.up("Control");
+  assert(await editClient.evaluate((el) => document.activeElement === el));
+  assert.equal(await expand.getAttribute("aria-expanded"), "false");
+  assert((await sidebar.boundingBox())!.width < 100);
+  await checkScroll("sidebar-folded");
+
+  // Simulate a new session: the choice must outlive both the page and session storage.
+  await page.evaluate(() => sessionStorage.clear());
+  await page.reload();
+  await expand.waitFor();
+  await page.keyboard.press("Control+b");
+  await collapse.waitFor();
+  await page.reload();
+  await collapse.click();
+  await expand.waitFor();
+
   await page.setViewportSize({ width: 390, height: 820 });
+  await page.reload();
+  await settings.waitFor();
+  await page.evaluate(() => window.scrollTo(0, 0));
+  assert(await expand.isHidden());
+  assert(await settings.isVisible());
+  assert(await clientsLink.getByText("Clients").isVisible());
+  await page.keyboard.press("Control+b");
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await screenshot(page, "sidebar-mobile");
 
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto(`${origin}settings/profile`);
+  await expand.waitFor();
+
+  // A second account starts expanded and can reopen its idle timer without changing the first account.
+  const originalAccount = w.accountId;
+  w.accountId = "another-owner";
+  w.entries = [];
+  await page.reload();
+  await collapse.click();
+  await expand.waitFor();
+  await page.reload();
+  await scroll.getByRole("button", { name: "Expand to start tracking" }).click();
+  await collapse.waitFor();
+  await page.reload();
+  await collapse.waitFor();
+  w.accountId = originalAccount;
+  await page.reload();
+  await expand.click();
+  await collapse.waitFor();
+  await page.reload();
+  await collapse.waitFor();
+  await profile.click();
   await page.getByRole("heading", { name: "Your profile" }).waitFor();
   await watchTheme(page);
   await page.getByRole("button", { name: "Dark", exact: true }).click();
@@ -314,6 +414,19 @@ try {
     await page.evaluate(() => (window as unknown as { themeTransitions: number }).themeTransitions),
     beforeReduced
   );
+  // Block reads and writes: folding still works in memory.
+  await page.addInitScript(() => {
+    Object.defineProperty(window, "localStorage", {
+      get() {
+        throw new DOMException("Storage unavailable", "SecurityError");
+      }
+    });
+  });
+  await page.reload();
+  await collapse.click();
+  await expand.waitFor();
+  await page.keyboard.press("Control+b");
+  await collapse.waitFor();
   console.log("Passed: client editing, legacy preservation, postal suggestions, picker, sidebar and web theme.");
 } finally {
   await browser.close();

@@ -3,6 +3,7 @@ import { lineAmount } from "../../../packages/billing/index.ts";
 import type { Entry, Workspace } from "../../../packages/contracts/index.ts";
 import { duration } from "../../../packages/tracking/index.ts";
 import { field, formHandler, money, target, workFrom, type Send } from "../../../packages/ui/common.tsx";
+import { DateTimeInput } from "../../../packages/ui/date-input.tsx";
 import { CaretDown, CaretUp, CurrencyDollar, Icon, Play } from "../../../packages/ui/icon.tsx";
 import { ProjectChip } from "../../../packages/ui/primitives.tsx";
 import { Select } from "../../../packages/ui/select.tsx";
@@ -15,7 +16,7 @@ export const inputTime = (seconds: number) => {
 };
 
 export function inputSeconds(value: string, original: number) {
-  // datetime-local omits :00 and can't identify the second occurrence of a
+  // Native time inputs can omit :00 and can't identify the second occurrence of a
   // repeated hour. Changing only the memo must not move an existing instant.
   const local = value.length === 16 ? `${value}:00` : value;
   return local === inputTime(original) ? original : Date.parse(local) / 1000;
@@ -75,14 +76,8 @@ const EntryEditor = component$(({ part, original, send, close$ }: EditProps) => 
         <input name="memo" maxLength={500} value={original.memo} />
       </label>
       <div class="work-fields">
-        <label>
-          Start
-          <input name="start" type="datetime-local" step="1" required value={inputTime(original.start)} />
-        </label>
-        <label>
-          End
-          <input name="end" type="datetime-local" step="1" required value={inputTime(original.end)} />
-        </label>
+        <DateTimeInput key="start" label="Start" name="start" initial={inputTime(original.start)} seconds />
+        <DateTimeInput key="end" label="End" name="end" initial={inputTime(original.end)} seconds />
         {currency && part.project.rates.length > 1 && (
           <Select
             label="Rate"

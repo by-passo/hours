@@ -9,6 +9,10 @@
   min-width: 0;
   padding: 8px 0 14px;
   background: var(--bg);
+  border-bottom: 1px solid transparent;
+}
+.perspective-header:is([data-scrolled="true"], [data-pinned]) {
+  border-bottom-color: var(--line);
 }
 .perspective-title {
   min-width: 0;
@@ -90,6 +94,7 @@
   padding: 7px 12px;
   font-size: 12px;
   white-space: nowrap;
+  justify-content: center;
 }
 @media screen and (width < 1020px) {
   .perspective-header {

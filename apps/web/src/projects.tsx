@@ -7,9 +7,11 @@ import { CaretLeft, CaretRight, Icon, Plus, X } from "../../../packages/ui/icon.
 import { Tooltip } from "../../../packages/ui/tooltip.tsx";
 import { CurrencyPicker, RateField, rateFrom } from "../../../packages/ui/rate-field.tsx";
 import { EmptyState, ProjectChip, SectionHeading, SegmentedTabs } from "../../../packages/ui/primitives.tsx";
-import { ProjectBreakdown, timeLabel, weekLabel, type OpenInvoices, type ProjectTab } from "./project-breakdown.tsx";
-import { WeeklyChart } from "./project-chart.tsx";
-import { ProjectCycle, ProjectEditor } from "./project-editor.tsx";
+import { ProjectBreakdown, timeLabel, rangeLabel, type OpenInvoices, type ProjectTab } from "./project-breakdown.tsx";
+import { ProjectChart } from "./project-chart.tsx";
+import { ProjectEditor } from "./project-editor.tsx";
+import { CycleChip } from "./billing-cycle.tsx";
+import { chartDate, periodUnit } from "./period-labels.ts";
 import { projectWork, type ProjectWork } from "./project-work.ts";
 import { PerspectiveHeader, type PerspectiveProps } from "./perspective-header.tsx";
 import { chooseProject, projectChoices } from "./perspective.ts";
@@ -65,8 +67,6 @@ function rates(project: Project, client: Client, send: Send) {
   );
 }
 
-const date = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
-
 function totals(project: Project, work: ProjectWork, code?: string) {
   const { spent, billable, bills, unbilled } = work;
   const { budget, cost } = project;
@@ -112,12 +112,14 @@ const ProjectDetails = component$(
     w,
     send,
     project,
+    edit$,
     initialTab,
     invoices$
   }: {
     w: Workspace;
     send: Send;
     project: Project;
+    edit$: () => void;
     initialTab?: ProjectTab;
     invoices$?: OpenInvoices;
   }) => {
@@ -130,66 +132,74 @@ const ProjectDetails = component$(
     const breakdown = useSignal<HTMLElement>();
     const at = now();
     const today = localDay(at, w.issuer.zone);
-    const work = projectWork(project, w.entries, at, offset.value, w.invoices);
-    const { weeks, hasEarlier, spent } = work;
-    const selectedIndex = weeks.findIndex((week) => week.start === selected.value);
-    const current = weeks[selectedIndex];
+    const work = projectWork(project, w.entries, at, offset.value, w.invoices, w.issuer.zone);
+    const { periods, schedule, hasEarlier, spent } = work;
+    const cycle = schedule?.cycle ?? "weekly";
+    const period = periodUnit(cycle);
+    const selectedIndex = periods.findIndex((p) => p.start === selected.value);
+    const current = periods[selectedIndex];
     const bars = metric.value === "time";
     const unit = !bars && project.rates.length ? code : undefined;
-    const values = weeks.map((week) => (bars ? week.spent : unit ? week.cumulativeValue : week.cumulativeTime));
+    const values = periods.map((p) => (bars ? p.spent : unit ? p.cumulativeValue : p.cumulativeTime));
     const total = bars ? values.reduce((sum, n) => sum + n, 0) : values.at(-1)!;
     const label = bars
-      ? "Tracked over five weeks"
+      ? `Tracked over five ${period}s`
       : unit
         ? `Cumulative billable value · ${unit}`
         : "Cumulative time tracked";
     const move = (delta: number) => {
-      offset.value += delta * weeks.length;
+      offset.value += delta * periods.length;
       selected.value = undefined;
     };
     return (
       <Fragment key="project-details">
-        {client && <ProjectCycle key="cycle" project={project} today={today} send={send} />}
         <section class="project-overview" aria-label="Project overview">
-          {spent ? (
-            <Fragment key="project-chart">
-              <div class="row project-toolbar">
+          {(spent > 0 || client) && (
+            <div class="row project-toolbar">
+              {spent > 0 && (
                 <SegmentedTabs
                   label="Chart metric"
                   items={[
                     { value: "value", label: "Project progress" },
-                    { value: "time", label: "Hours per week" }
+                    { value: "time", label: `Hours per ${period}` }
                   ]}
                   value={metric.value}
                   onChange$={(next) => (metric.value = next)}
                 />
+              )}
+              {spent > 0 && (
                 <div class="project-range">
                   {(hasEarlier || offset.value < 0) && (
-                    <Tooltip tip="Earlier weeks" disabled={!hasEarlier} onClick$={() => move(-1)}>
+                    <Tooltip tip={`Earlier ${period}s`} disabled={!hasEarlier} onClick$={() => move(-1)}>
                       <Icon icon={CaretLeft} />
                     </Tooltip>
                   )}
-                  <span aria-live="polite">{weekLabel(weeks[0], at, weeks.at(-1))}</span>
+                  <span aria-live="polite">{rangeLabel(periods[0], today, periods.at(-1))}</span>
                   {(hasEarlier || offset.value < 0) && (
-                    <Tooltip tip="Later weeks" disabled={!offset.value} onClick$={() => move(1)}>
+                    <Tooltip tip={`Later ${period}s`} disabled={!offset.value} onClick$={() => move(1)}>
                       <Icon icon={CaretRight} />
                     </Tooltip>
                   )}
                 </div>
-              </div>
+              )}
+              {client && <CycleChip schedule={schedule} today={today} edit$={edit$} />}
+            </div>
+          )}
+          {spent ? (
+            <Fragment key="project-chart">
               <div class="project-headline">
                 <strong>{unit ? money(total, unit) : timeLabel(total)}</strong>
                 <span>{label}</span>
               </div>
-              <WeeklyChart
-                label={bars ? "Weekly hours" : label}
-                labels={weeks.map((week) => date.format(week.start * 1000))}
+              <ProjectChart
+                label={bars ? `Hours per ${period}` : label}
+                labels={periods.map((p) => chartDate(p.from, cycle))}
                 values={values}
                 currency={unit}
                 bars={bars}
                 selected={selectedIndex}
                 select$={(index) => {
-                  const start = weeks[index].start;
+                  const start = periods[index].start;
                   selected.value = selected.value === start ? undefined : start;
                   if (selected.value !== undefined) breakdown.value?.scrollIntoView({ block: "nearest" });
                 }}
@@ -219,10 +229,10 @@ const ProjectDetails = component$(
             {current && (
               <button
                 class="project-clear"
-                aria-label="Clear selected week"
+                aria-label={`Clear selected ${period}`}
                 onClick$={() => (selected.value = undefined)}
               >
-                {weekLabel(current, at)} <Icon icon={X} size={13} />
+                {rangeLabel(current, today)} <Icon icon={X} size={13} />
               </button>
             )}
           </div>
@@ -241,7 +251,7 @@ const ProjectDetails = component$(
               work={work}
               tab={tab.value}
               selected={current}
-              at={at}
+              zone={w.issuer.zone}
               today={today}
             />
           </div>
@@ -308,6 +318,7 @@ export const Projects = component$((props: ProjectProps) => {
           <ProjectEditor
             key={editing ? project?.id : "create"}
             project={editing ? project : undefined}
+            today={localDay(now(), w.issuer.zone)}
             clients={w.clients}
             clientId={clientId.value}
             send={send}
@@ -319,6 +330,7 @@ export const Projects = component$((props: ProjectProps) => {
   }
   const choices = projectChoices(w, perspective.client);
   const projects = w.projects.filter((item) => choices.some((choice) => choice.id === item.id));
+  const editProject = () => (editor.value = "edit");
   return (
     <div class="projects">
       <PerspectiveHeader
@@ -327,7 +339,7 @@ export const Projects = component$((props: ProjectProps) => {
         title="Projects"
         description="Follow project progress, budgets and billing."
       >
-        {project && <button onClick$={() => (editor.value = "edit")}>Edit project</button>}
+        {project && <button onClick$={editProject}>Edit project</button>}
         <button class="primary" onClick$={props.addProject$}>
           <Icon icon={Plus} /> New project
         </button>
@@ -340,6 +352,7 @@ export const Projects = component$((props: ProjectProps) => {
             w={w}
             send={send}
             project={project}
+            edit$={editProject}
             initialTab={project.id === initialProjectId ? initialTab : undefined}
             invoices$={invoices$}
           />

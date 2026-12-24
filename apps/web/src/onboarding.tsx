@@ -1,15 +1,18 @@
 import { component$, useConstant, useSignal } from "@qwik.dev/core";
 import type { Member } from "./settings.tsx";
-import { field, logo, money, type Send } from "../../../packages/ui/common.tsx";
+import { localDay } from "../../../packages/tracking/index.ts";
+import { field, logo, money, now, type Send } from "../../../packages/ui/common.tsx";
 import { Appearance } from "../../../packages/ui/appearance.tsx";
 import { ArrowLeft, ArrowRight, Icon, ShieldWarning } from "../../../packages/ui/icon.tsx";
 import { TimeZonePicker } from "../../../packages/ui/time-zone-picker.tsx";
 import { deviceZone, describeZone } from "../../../packages/ui/time-zones.ts";
 import { ImportButton, ImportData } from "./import-data.tsx";
 import { FirstProject, type FirstProjectData } from "./first-project.tsx";
+import { cycleLabels } from "./period-labels.ts";
 import { changeStep } from "./setup-motion.ts";
 import type { OnboardingContext, SetupGoal } from "../../../packages/contracts/onboarding.ts";
 import { AboutQuestions, IntentQuestions, contextLabels } from "./setup-questions.tsx";
+import { RestoreWorkspace, type Restore } from "./workspace-data.tsx";
 import "./onboarding.css";
 
 type SetupProps = {
@@ -20,6 +23,7 @@ type SetupProps = {
   editing: boolean;
   error: string;
   close$: () => void;
+  restore$: Restore;
   finish$: (goal?: SetupGoal) => void;
   openImports$: () => void;
   openInvoices$: () => void;
@@ -27,7 +31,19 @@ type SetupProps = {
 
 const steps = ["Workspace", "About", "Goals", "Project", "Review"] as const;
 export const Onboarding = component$(
-  ({ w, send, startImport, localOwner, editing, error, close$, finish$, openImports$, openInvoices$ }: SetupProps) => {
+  ({
+    w,
+    send,
+    startImport,
+    localOwner,
+    editing,
+    error,
+    close$,
+    finish$,
+    openImports$,
+    openInvoices$,
+    restore$
+  }: SetupProps) => {
     // Pin the user's starting point, including the revision. A poll while
     // editing must not silently accept another tab's changes.
     const original = useConstant(() => (editing ? w : undefined));
@@ -174,13 +190,21 @@ export const Onboarding = component$(
                 {!startImport && !editing && <ImportButton submit disabled={busy.value} />}
               </div>
             </form>
+            {current === "Workspace" && !editing && !startImport && w.accountEmail && (
+              <RestoreWorkspace key="restore" w={w} restore$={restore$} />
+            )}
             {current === "About" && (
               <AboutQuestions context={context} next$={() => changeStep(() => (step.value = "Goals"))} />
             )}
             {current === "Goals" && <IntentQuestions context={context} account={w.accountId} next$={afterQuestions} />}
             {!startImport && (
               <div hidden={current !== "Project"} key="project">
-                <FirstProject key="first-project" original={original} review$={review} />
+                <FirstProject
+                  key="first-project"
+                  original={original}
+                  today={localDay(now(), zone.value)}
+                  review$={review}
+                />
               </div>
             )}
             {current === "Review" && (
@@ -254,6 +278,12 @@ export const Onboarding = component$(
                           ? `${money(draft.price, draft.currency)} ${draft.currency}/h`
                           : "No"
                       }
+                    />
+                  )}
+                  {draft?.cycle && (
+                    <ReviewRow
+                      label="Billing cycle"
+                      value={[cycleLabels[draft.cycle], draft.cycleAnchor].filter(Boolean).join(" · ")}
                     />
                   )}
                 </dl>

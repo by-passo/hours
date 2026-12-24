@@ -1,7 +1,8 @@
 import { expect, test } from "vite-plus/test";
 import { clockifyBatchLimit, empty, type ImportRow } from "../../../packages/contracts/index.ts";
 import { importClockify } from "../../../packages/import/archive.ts";
-import { clientTree, confirmedRows, previewBatch, rowKey, setChecked, summarize } from "./import-review.ts";
+import { clientTree, confirmedRows, previewBatch, rowKey, summarize } from "./import-review.ts";
+import { setChecked } from "./selection.ts";
 
 const preview = { source: "Studio", user: "Owner", warnings: [], account: { userId: "u", workspaceId: "w" } };
 const time = {

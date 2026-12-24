@@ -30,7 +30,7 @@ function scale(values: number[], currency?: string) {
 
 // The plot needs no workspace data. Button centers and SVG coordinates share
 // one evenly spaced grid so points stay circular as the viewport changes.
-export const WeeklyChart = component$(({ label, labels, values, currency, bars, selected, select$ }: ChartProps) => {
+export const ProjectChart = component$(({ label, labels, values, currency, bars, selected, select$ }: ChartProps) => {
   const gradient = useId();
   const { ticks, ceiling } = scale(values, currency);
   const points = values.map((v, i) => ({ x: (100 * (i + 0.5)) / values.length, y: 100 * (1 - v / ceiling) }));

@@ -2,6 +2,7 @@ import { component$, useSignal } from "@qwik.dev/core";
 import type { Entry } from "../contracts/index.ts";
 import { duration } from "../tracking/index.ts";
 import { field, formHandler, ink, money, now, target, type Send } from "./common.tsx";
+import { DateTimeInput } from "./date-input.tsx";
 import { Check, CurrencyDollar, Icon, Play, Plus, Stop, X } from "./icon.tsx";
 import { Select } from "./select.tsx";
 import { Tooltip } from "./tooltip.tsx";
@@ -127,12 +128,7 @@ export const Timer = component$(({ data, send, manual }: { data: TimerData; send
           </Tooltip>
         )}
       </div>
-      {!active && adding.value && (
-        <label>
-          Local start
-          <input required type="datetime-local" name="start" />
-        </label>
-      )}
+      {!active && adding.value && <DateTimeInput key="local-start" label="Local start" name="start" />}
       <div class="timer-clock">
         {active ? (
           <time data-start={active.start}>{duration(Math.max(0, now() - active.start))}</time>

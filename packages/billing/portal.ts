@@ -1,5 +1,5 @@
 import { find, type Invoice, type Workspace } from "../contracts/index.ts";
-import { recentWeeks } from "./calendar.ts";
+import { chartPeriods, commonSchedule, projectSchedule, type Schedule } from "./calendar.ts";
 import { lineAmount } from "./index.ts";
 
 export const progressScope = "project_progress";
@@ -24,6 +24,7 @@ function publishedInvoice(i: Invoice) {
     total: i.total,
     balance: i.balance,
     instructions: i.instructions,
+    instructionLanguage: i.instructionLanguage,
     lines: i.lines.map(({ price, seconds, amount, description }) => ({
       price,
       seconds,
@@ -34,24 +35,52 @@ function publishedInvoice(i: Invoice) {
   };
 }
 
-type PublicTask = { description: string; invoice: string; week: number; seconds: number };
+type PublicTask = { description: string; invoice: string; period: number; seconds: number };
 
 function projectProgress(w: Workspace, client: string, issued: Invoice[], at: number) {
-  const { weeks, boundaries } = recentWeeks(at, w.issuer.zone);
+  const scoped = w.projects.filter((p) => p.client === client);
+  const shared = commonSchedule(scoped);
+  const periods = chartPeriods(at, w.issuer.zone, shared);
   const bills = new Map(issued.map((i) => [i.id, i]));
-  const groups = new Map(
-    w.projects
-      .filter((p) => p.client === client)
-      .map((project) => [
-        project.id,
-        {
-          project,
-          hours: weeks.map(() => 0),
-          unbilled: new Map<number, number>(),
-          running: false,
-          tasks: new Map<string, PublicTask>()
+  function series(calendar: typeof periods, cycle: Schedule["cycle"]) {
+    const hours = calendar.map(() => 0);
+    const tasks = new Map<string, PublicTask>();
+    return {
+      add(start: number, end: number, invoice?: string, description?: string) {
+        // Index -1 retains older work for the unfiltered Tasks view.
+        for (let period = -1; period < calendar.length; period++) {
+          const from = period < 0 ? start : Math.max(start, calendar[period].start);
+          const through = period < 0 ? calendar[0].start : calendar[period].end;
+          const seconds = Math.min(end, through) - from;
+          if (seconds <= 0) continue;
+          if (period >= 0) hours[period] += seconds;
+          if (!invoice || !description) continue;
+          const key = JSON.stringify([invoice, description, period]);
+          const task = tasks.get(key) ?? { description, invoice, period, seconds: 0 };
+          task.seconds += seconds;
+          tasks.set(key, task);
         }
-      ])
+      },
+      snapshot: () => ({
+        cycle,
+        periods: calendar.map(({ from, through }) => ({ from, through })),
+        hours,
+        tasks: [...tasks.values()]
+      })
+    };
+  }
+  const groups = new Map(
+    scoped.map((project) => {
+      const schedule = projectSchedule(project);
+      // A mixed overview needs one common axis. Project drill-down restores
+      // the project's own boundaries, never sums unrelated calendar buckets.
+      const overview = series(periods, shared?.cycle ?? "weekly");
+      const detail =
+        !shared && schedule && schedule.cycle !== "weekly"
+          ? series(chartPeriods(at, w.issuer.zone, schedule), schedule.cycle)
+          : undefined;
+      return [project.id, { project, overview, detail, unbilled: new Map<number, number>(), running: false }];
+    })
   );
   for (const entry of w.entries) {
     const group = groups.get(entry.project);
@@ -66,29 +95,19 @@ function projectProgress(w: Workspace, client: string, issued: Invoice[], at: nu
       if (entry.end === null) group.running = true;
     }
     const line = invoice?.lines.find((l) => l.entryIds?.includes(entry.id));
-    // Index -1 collects earlier work for the unfiltered task view only.
-    for (let week = -1; week < weeks.length; week++) {
-      const start = week < 0 ? entry.start : Math.max(entry.start, boundaries[week]);
-      const seconds = Math.min(end, boundaries[week + 1]) - start;
-      if (seconds <= 0) continue;
-      if (week >= 0) group.hours[week] += seconds;
-      if (!invoice?.number) continue;
-      const description = line?.description ?? invoice.description;
-      const key = JSON.stringify([invoice.number, description, week]);
-      const task = group.tasks.get(key) ?? { description, invoice: invoice.number, week, seconds: 0 };
-      task.seconds += seconds;
-      group.tasks.set(key, task);
-    }
+    const description = line?.description ?? invoice?.description;
+    group.overview.add(entry.start, end, invoice?.number, description);
+    group.detail?.add(entry.start, end, invoice?.number, description);
   }
-  const projects = Array.from(groups.values(), ({ project, hours, unbilled, running, tasks }) => {
+  const projects = Array.from(groups.values(), ({ project, overview, detail, unbilled, running }) => {
     const estimate = { seconds: 0, amount: 0, running };
     for (const [price, seconds] of unbilled) {
       estimate.seconds += seconds;
       estimate.amount += lineAmount(seconds, price);
     }
-    return { name: project.name, color: project.color, hours, estimate, tasks: [...tasks.values()] };
+    return { name: project.name, color: project.color, estimate, ...overview.snapshot(), detail: detail?.snapshot() };
   });
-  return { weeks, projects };
+  return { projects };
 }
 
 export function portalData(w: Workspace, client: string, at: number, shareProgress: boolean) {

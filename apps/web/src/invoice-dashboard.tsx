@@ -11,6 +11,7 @@ import { PerspectiveHeader, type PerspectiveProps } from "./perspective-header.t
 import { allPerspective } from "./perspective.ts";
 import {
   allInvoices,
+  type availableWork,
   clockifyBills,
   invoiceActivity,
   invoiceOverview,
@@ -35,24 +36,28 @@ export function invoiceStatus(invoice: Invoice, today: string) {
 const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 type ChartProps = Pick<ReturnType<typeof invoiceOverview>, "invoices" | "currencies"> & {
   currentYear: string;
+  unbilled: ReturnType<typeof availableWork>["unbilled"];
 };
 
-const InvoiceChart = component$(({ invoices, currencies, currentYear }: ChartProps) => {
+const InvoiceChart = component$(({ invoices, currencies, currentYear, unbilled }: ChartProps) => {
   const unit = useSignal("");
   const chosenYear = useSignal("");
   const month = useSignal(-1);
   const currency = currencies.includes(unit.value) ? unit.value : currencies[0];
-  const { open, paid, historical, months, year, years } = invoiceActivity(
-    invoices,
-    currency,
-    currentYear,
-    chosenYear.value
-  );
-  const peak = Math.max(...months.map((m) => m.open + m.paid));
+  const {
+    open,
+    paid,
+    unbilled: estimate,
+    historical,
+    months,
+    year,
+    years
+  } = invoiceActivity(invoices, currency, currentYear, { year: chosenYear.value, unbilled });
+  const peak = Math.max(...months.map((m) => m.open + m.paid + m.unbilled));
   const step = 10 ** Math.floor(Math.log10(Math.max(1, peak)));
   const ceiling = Math.max(100, Math.ceil(peak / step) * step);
   const detail = months[month.value];
-  function total(label: string, value: number, prior: number) {
+  function total(label: string, value: number, prior = 0) {
     const amount = money(value, currency);
     return (
       <div>
@@ -70,18 +75,19 @@ const InvoiceChart = component$(({ invoices, currencies, currentYear }: ChartPro
   return (
     <section class="invoice-overview" aria-label={`Invoice activity in ${currency}`}>
       <div class="invoice-totals">
+        {total("Unbilled estimate", estimate)}
         {total("Total open", open, historical.open)}
         {total("Total paid", paid, historical.paid)}
       </div>
       <div class="invoice-chart">
         <div class="row">
           <h2>
-            Issued in{" "}
+            Billing activity ·{" "}
             {years.length === 1 ? (
               year
             ) : (
               <Select
-                label="Issue year"
+                label="Activity year"
                 value={year}
                 options={years.map((id) => ({ id, label: id }))}
                 change$={(value) => {
@@ -112,10 +118,11 @@ const InvoiceChart = component$(({ invoices, currencies, currentYear }: ChartPro
           <div class="invoice-months">
             {months.map((m, index) => {
               const label = monthNames[index];
-              if (!m.open && !m.paid) return <span key={label}>{label}</span>;
+              if (!m.open && !m.paid && !m.unbilled) return <span key={label}>{label}</span>;
               const prior = historical.months[index];
               const title = [
                 `${label} ${year}`,
+                `${money(m.unbilled, currency)} unbilled`,
                 `${money(m.open, currency)} open`,
                 `${money(m.paid, currency)} paid`,
                 prior.open || prior.paid
@@ -132,6 +139,9 @@ const InvoiceChart = component$(({ invoices, currencies, currentYear }: ChartPro
                   onClick$={() => (month.value = month.value === index ? -1 : index)}
                 >
                   <span class="invoice-bar">
+                    {m.unbilled > 0 && (
+                      <span class="invoice-unbilled" style={{ height: `${(100 * m.unbilled) / ceiling}%` }} />
+                    )}
                     {m.open > 0 && <span class="invoice-open" style={{ height: `${(100 * m.open) / ceiling}%` }} />}
                     {m.paid > 0 && <span class="invoice-paid" style={{ height: `${(100 * m.paid) / ceiling}%` }} />}
                   </span>
@@ -139,7 +149,7 @@ const InvoiceChart = component$(({ invoices, currencies, currentYear }: ChartPro
                 </Tooltip>
               );
             })}
-            {!peak && <small>No invoices issued in {year}</small>}
+            {!peak && <small>No billing activity in {year}</small>}
           </div>
         </div>
         <div class="invoice-legend" aria-live="polite">
@@ -153,6 +163,10 @@ const InvoiceChart = component$(({ invoices, currencies, currentYear }: ChartPro
           )}
           {detail && <strong>{monthNames[month.value]}</strong>}
           <span>
+            <i class="invoice-unbilled" />
+            {detail && `${money(detail.unbilled, currency)} `}Unbilled
+          </span>
+          <span>
             <i class="invoice-open" />
             {detail && `${money(detail.open, currency)} `}Open
           </span>
@@ -161,6 +175,7 @@ const InvoiceChart = component$(({ invoices, currencies, currentYear }: ChartPro
             {detail && `${money(detail.paid, currency)} `}Paid
           </span>
         </div>
+        <small class="invoice-activity-note">Unbilled by session start · Open and paid by issue date</small>
       </div>
     </section>
   );
@@ -178,7 +193,7 @@ const pageSize = 6;
 type DashboardProps = PerspectiveProps & {
   today: string;
   filters: Signal<InvoiceFilters>;
-  available: { count: number; seconds: number };
+  available: ReturnType<typeof availableWork>;
   openImport$: () => void;
   create$: () => void;
   open$: (invoice: Invoice, action?: "fix" | "payment") => void;
@@ -226,6 +241,7 @@ export const InvoiceDashboard = component$((props: DashboardProps) => {
       <InvoiceChart
         key={`${client}:${project}`}
         invoices={invoices}
+        unbilled={available.unbilled}
         currencies={currencies}
         currentYear={today.slice(0, 4)}
       />
@@ -259,6 +275,7 @@ export const InvoiceDashboard = component$((props: DashboardProps) => {
         <tbody>
           {visible.map(({ invoice: i, name, action, key, status, group }) => {
             const id = i.number ?? "Unnumbered";
+            const draftTitle = "kind" in i ? "" : i.description;
             const date = status !== "Draft" && i.issued;
             const issuedLabel = date ? fullDate.format(new Date(date)) : undefined;
             const exact = exactDate.value === key;
@@ -298,7 +315,7 @@ export const InvoiceDashboard = component$((props: DashboardProps) => {
                   <td>
                     <button
                       class="invoice-id"
-                      aria-label={`View ${archive ? `historical invoice ${id}` : (i.number ?? `draft ${i.description}`)} for ${name}`}
+                      aria-label={`View ${archive ? `historical invoice ${id}` : (i.number ?? `draft ${draftTitle}`)} for ${name}`}
                       aria-expanded={archive ? details : undefined}
                       onClick$={view}
                     >
@@ -306,7 +323,7 @@ export const InvoiceDashboard = component$((props: DashboardProps) => {
                       <Icon icon={CaretRight} size={14} />
                     </button>
                     {archive && <small>Historical</small>}
-                    {!archive && !i.number && <small>{i.description}</small>}
+                    {!archive && !i.number && <small>{draftTitle || "Untitled draft"}</small>}
                     {!archive && i.from && i.through && (
                       <small>
                         {friendlyDate(i.from, today)} – {friendlyDate(i.through, today)}
@@ -381,7 +398,7 @@ export const InvoiceDashboard = component$((props: DashboardProps) => {
               title="No invoices yet"
               description={
                 available.count
-                  ? "Choose New invoice to review billable sessions by week. Drafts stay private until you issue them."
+                  ? "Choose New invoice to review billable work by period. Drafts stay private until you issue them."
                   : "Track billable sessions or review held hours to get started."
               }
             />

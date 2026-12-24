@@ -2,7 +2,7 @@
   /* Reserve inner gutters only where content can grow vertically. */
   :root,
   .work-calendar,
-  .invoice-weeks,
+  .period-list,
   .import-scroll,
   .clockify-bill-list {
     scrollbar-gutter: stable;

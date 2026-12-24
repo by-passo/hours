@@ -1,0 +1,31 @@
+.restore-workspace > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+}
+.setup .restore-workspace > button {
+  margin-top: 12px;
+  border-color: transparent;
+  font-size: 13px;
+  background: transparent;
+}
+.setup .restore-workspace > button:hover {
+  background: var(--soft);
+}
+/* Keep the dialog above its card during a system theme transition. */
+.setup:has(.restore-workspace dialog[open]) * {
+  view-transition-name: none;
+}
+.restore-workspace input::file-selector-button {
+  border: 0;
+  border-radius: 6px;
+  padding: 6px 10px;
+  margin-right: 10px;
+  background: var(--soft);
+  color: var(--accent);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}

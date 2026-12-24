@@ -502,9 +502,12 @@
   gap: 9px;
   flex-wrap: wrap;
 }
-.work-fields > :is(label, .ui-select) {
+.work-fields > .ui-select {
   min-width: 0;
   flex: 1 1 210px;
+}
+.work-fields > .date-time {
+  flex: 1 1 300px;
 }
 .work-editor :is(input:not([type="checkbox"]), button) {
   padding: 7px 10px;

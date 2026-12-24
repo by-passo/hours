@@ -7,6 +7,7 @@ import { ArrowLeft, ArrowRight, Icon } from "../../../packages/ui/icon.tsx";
 import { TimeZonePicker } from "../../../packages/ui/time-zone-picker.tsx";
 import { SectionHeading, SegmentedTabs } from "../../../packages/ui/primitives.tsx";
 import { ProfileSettings, type ProfileProps } from "./profile-settings.tsx";
+import { WorkspaceData, type WorkspaceActions } from "./workspace-data.tsx";
 
 export interface Member extends Workspace {
   accountId: string;
@@ -67,31 +68,34 @@ export const BillingSetup = component$(({ w, send, onCancel$ }: IssuerProps & { 
     <IssuerForm w={w} send={send} billing />
   </section>
 ));
-type SettingsProps = ProfileProps & {
-  page: "Settings" | "Profile";
-  navigate$: (page: "Settings" | "Profile") => void;
-};
-export const Settings = component$(({ w, send, page, navigate$, editSetup$, delete$ }: SettingsProps) => (
-  <div class="stack settings">
-    <SectionHeading level={1} title="Settings" />
-    <SegmentedTabs
-      label="Settings sections"
-      value={page}
-      variant="underline"
-      items={[
-        { value: "Settings", label: "Workspace" },
-        { value: "Profile", label: "Profile" }
-      ]}
-      onChange$={navigate$}
-    />
-    {page === "Profile" ? (
-      <ProfileSettings key="profile" w={w} send={send} editSetup$={editSetup$} delete$={delete$} />
-    ) : (
-      <WorkspaceSettings key="workspace" w={w} send={send} />
-    )}
-  </div>
-));
-const WorkspaceSettings = component$(({ w, send }: { w: Member; send: Send }) => {
+type SettingsProps = ProfileProps &
+  WorkspaceActions & {
+    page: "Settings" | "Profile";
+    navigate$: (page: "Settings" | "Profile") => void;
+  };
+export const Settings = component$(
+  ({ w, send, page, navigate$, editSetup$, delete$, read$, restore$ }: SettingsProps) => (
+    <div class="stack settings">
+      <SectionHeading level={1} title="Settings" />
+      <SegmentedTabs
+        label="Settings sections"
+        value={page}
+        variant="underline"
+        items={[
+          { value: "Settings", label: "Workspace" },
+          { value: "Profile", label: "Profile" }
+        ]}
+        onChange$={navigate$}
+      />
+      {page === "Profile" ? (
+        <ProfileSettings key="profile" w={w} send={send} editSetup$={editSetup$} delete$={delete$} />
+      ) : (
+        <WorkspaceSettings key="workspace" w={w} send={send} read$={read$} restore$={restore$} />
+      )}
+    </div>
+  )
+);
+const WorkspaceSettings = component$(({ w, send, read$, restore$ }: WorkspaceActions & { w: Member; send: Send }) => {
   return (
     <div class="stack">
       <div class="grid">
@@ -99,24 +103,7 @@ const WorkspaceSettings = component$(({ w, send }: { w: Member; send: Send }) =>
           <h2>Business</h2>
           <IssuerForm key="issuer" w={w} send={send} />
         </section>
-        <section class="card stack">
-          <h2>Workspace data</h2>
-          <p>
-            This private JSON copy is not a restorable backup and does not include original documents. Keep it somewhere
-            safe and maintain a separate, verified database backup.
-          </p>
-          <button
-            onClick$={() => {
-              const a = document.createElement("a");
-              a.href = URL.createObjectURL(new Blob([JSON.stringify(w, null, 2)], { type: "application/json" }));
-              a.download = "passo-hours.json";
-              a.click();
-              URL.revokeObjectURL(a.href);
-            }}
-          >
-            Export workspace JSON
-          </button>
-        </section>
+        <WorkspaceData w={w} read$={read$} restore$={restore$} />
       </div>
       <section class="card stack">
         <h2>Extension</h2>

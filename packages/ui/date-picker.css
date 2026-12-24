@@ -84,7 +84,12 @@
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-.date-picker [role="gridcell"]:hover,
+.date-picker :is([aria-disabled="true"], button:disabled) {
+  color: var(--muted);
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.date-picker [role="gridcell"]:not([aria-disabled="true"]):hover,
 .date-picker [aria-multiselectable="true"] [role="row"]:has([aria-selected="true"]) {
   background: var(--soft);
   color: var(--accent);
@@ -102,6 +107,11 @@
   outline: 2px solid var(--accent);
   outline-offset: -2px;
   box-shadow: inset 0 0 0 4px var(--card);
+}
+.date-picker .date-clear {
+  width: 100%;
+  margin-top: 5px;
+  border: 0;
 }
 @media (pointer: coarse) {
   .date-trigger {

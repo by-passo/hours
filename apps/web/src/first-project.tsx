@@ -4,6 +4,8 @@ import { field, formHandler } from "../../../packages/ui/common.tsx";
 import { ArrowRight, Briefcase, FolderPlus, Icon, User } from "../../../packages/ui/icon.tsx";
 import { BillableSwitch, RateField, rateFrom } from "../../../packages/ui/rate-field.tsx";
 import { SearchPicker, type Choice } from "../../../packages/ui/search-picker.tsx";
+import { defaultCycle, type Cycle } from "../../../packages/billing/calendar.ts";
+import { CycleFields } from "./billing-cycle.tsx";
 
 export type FirstProjectData = {
   project: string;
@@ -12,9 +14,11 @@ export type FirstProjectData = {
   clientId?: string;
   price?: number;
   currency?: Currency;
+  cycle?: Cycle;
+  cycleAnchor?: string;
 };
 
-type Props = { original?: Workspace; review$: (data: FirstProjectData) => void };
+type Props = { original?: Workspace; today: string; review$: (data: FirstProjectData) => void };
 
 function SetupPicker({
   items,
@@ -45,7 +49,7 @@ function SetupPicker({
   );
 }
 
-export const FirstProject = component$(({ original, review$ }: Props) => {
+export const FirstProject = component$(({ original, today, review$ }: Props) => {
   const projects = original?.projects ?? [];
   const selected = useSignal(projects.length === 1 ? projects[0].id : "");
   const project = projects.find((p) => p.id === selected.value);
@@ -69,17 +73,25 @@ export const FirstProject = component$(({ original, review$ }: Props) => {
           }))}
         />
       )}
-      <ProjectForm key={selected.value || "new"} original={original} project={project} review$={review$} />
+      <ProjectForm
+        key={selected.value || "new"}
+        original={original}
+        today={today}
+        project={project}
+        review$={review$}
+      />
     </div>
   );
 });
 
-const ProjectForm = component$(({ original, project: existing, review$ }: Props & { project?: Project }) => {
+const ProjectForm = component$(({ original, project: existing, today, review$ }: Props & { project?: Project }) => {
   const kind = useSignal<"client" | "personal" | undefined>(
     existing ? (existing.client ? "client" : "personal") : undefined
   );
   const billable = useSignal(existing ? (existing.billableByDefault ?? !!existing.rates.length) : true);
   const selectedClient = useSignal(existing?.client ?? "");
+  const schedule = useSignal<Cycle>();
+  const cycle = schedule.value ?? defaultCycle(billable.value);
   const clients = original?.clients ?? [];
   const customer = clients.find((c) => c.id === selectedClient.value);
   const client = kind.value === "client";
@@ -95,6 +107,10 @@ const ProjectForm = component$(({ original, project: existing, review$ }: Props 
         if (!client) return review$(draft);
         draft.clientId = customer?.id;
         draft.client = !existing && customer ? customer.name : field(form, "client").trim();
+        if (!existing) {
+          draft.cycle = cycle;
+          if (cycle === "fortnightly") draft.cycleAnchor = field(form, "anchor");
+        }
         if (!billable.value) return review$(draft);
         const price = rateFrom(form);
         if (price) review$({ ...draft, price, currency: currency.parse(field(form, "currency")) });
@@ -190,6 +206,9 @@ const ProjectForm = component$(({ original, project: existing, review$ }: Props 
               />
             </fieldset>
           </div>
+          {!existing && (
+            <CycleFields key="billing-cycle" cycle={cycle} today={today} change$={(next) => (schedule.value = next)} />
+          )}
         </fieldset>
       </div>
       {kind.value === "personal" && <small>Personal projects track time without a client or invoices.</small>}

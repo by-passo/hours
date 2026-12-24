@@ -1,9 +1,9 @@
-import { component$, render, useSignal, useTask$, useVisibleTask$ } from "@qwik.dev/core";
+import { component$, noSerialize, render, useConstant, useSignal, useTask$, useVisibleTask$ } from "@qwik.dev/core";
 import { createClient } from "@supabase/supabase-js";
-import { isNewWorkspace } from "../../../packages/contracts/index.ts";
+import { find, isNewWorkspace, type InvoiceDraft } from "../../../packages/contracts/index.ts";
 import { extensionPath } from "../../../packages/contracts/extension.ts";
 import { field, formHandler, logo, tick } from "../../../packages/ui/common.tsx";
-import { WorkspaceNav, destinations, initialPage, type Page } from "./workspace-nav.tsx";
+import { WorkspaceNav, destinations, forgetSidebar, initialPage, type Page } from "./workspace-nav.tsx";
 import { Appearance, type Theme } from "../../../packages/ui/appearance.tsx";
 import { applyTheme } from "../../../packages/ui/theme.ts";
 import { setAnalyticsConsent, trackAction } from "./analytics.ts";
@@ -11,11 +11,14 @@ import { forgetGettingStarted, GettingStarted } from "./getting-started.tsx";
 import { request } from "../../../packages/ui/request.ts";
 import { Projects, Tracking } from "./work.tsx";
 import { Invoices } from "./invoices.tsx";
+import { saveInvoiceSplit } from "./invoice-divider.tsx";
+import type { InvoiceGuard, SaveDraft } from "./draft-autosave.ts";
 import { ClientPortal, LivePortal } from "./portal.tsx";
 import { ImportData } from "./import-data.tsx";
 import { importCache } from "./import-cache.ts";
 import { Onboarding } from "./onboarding.tsx";
 import { Settings, consent, IssuerForm, type Member } from "./settings.tsx";
+import type { Restore } from "./workspace-data.tsx";
 import { Clients } from "./clients.tsx";
 import { ExtensionApproval, prepareApproval } from "./extension-approval.tsx";
 import {
@@ -148,6 +151,7 @@ const Login = component$(() => {
 
 const App = component$(({ initial, clients }: { initial: Member; clients: Record<string, string> }) => {
   const state = useSignal(initial);
+  const invoiceGuard = useConstant(() => noSerialize<InvoiceGuard>({}))!;
   const perspective = useSignal<Perspective>(() => readPerspective(initial.accountId, initial));
   const setup = useSignal<"start" | "edit" | undefined>(
     isNewWorkspace(initial) && location.pathname !== "/authorize" && !connecting ? "start" : undefined
@@ -163,6 +167,7 @@ const App = component$(({ initial, clients }: { initial: Member; clients: Record
     newClient?: boolean;
     newProject?: boolean;
     returnAfterCreate?: Page;
+    restored?: boolean;
   }>({});
   function changePerspective(value: Perspective) {
     perspective.value = value;
@@ -185,19 +190,30 @@ const App = component$(({ initial, clients }: { initial: Member; clients: Record
     importCache(w.accountId, () => {
       error.value = "Couldn’t clear local import data. Clear this site’s data in your browser.";
     }).replace();
+  const memberRequest = async (body: unknown) => {
+    const session = (await auth?.getSession())?.data.session;
+    if (auth && session?.user.id !== initial.accountId) {
+      location.reload();
+      throw new Error("Account changed. Sign in again.");
+    }
+    return request<Member & { savedDraft?: InvoiceDraft["draft"] }>("/api/member", session?.access_token ?? "", body);
+  };
+  const saveDraft: SaveDraft = async (input, operation) => {
+    const { savedDraft, ...data } = await memberRequest({ action: "save_invoice_draft", input, operation });
+    if (!savedDraft) throw new Error("Missing draft confirmation.");
+    find(data.invoices, savedDraft.id, savedDraft.revision);
+    state.value = data;
+    if (!input.draft) trackAction(data.accountId, "save_invoice_draft", input, operation);
+    return savedDraft;
+  };
+  const restore: Restore = async (input, operation) => {
+    state.value = await memberRequest({ action: "restore_workspace", input, operation });
+    navigate("Timesheet", { restored: true });
+  };
   const send = async (action?: string, input?: unknown, operation: string = crypto.randomUUID()) => {
     try {
       const current = state.value;
-      const session = (await auth?.getSession())?.data.session;
-      if (auth && session?.user.id !== current.accountId) {
-        location.reload();
-        return false;
-      }
-      const data = await request<Member>("/api/member", session?.access_token ?? "", {
-        action,
-        input,
-        operation
-      });
+      const data = await memberRequest({ action, input, operation });
       if (action || current === state.value) state.value = data;
       if (action) {
         error.value = "";
@@ -284,6 +300,7 @@ const App = component$(({ initial, clients }: { initial: Member; clients: Record
         localOwner={localOwner}
         editing={editing}
         startImport={page.value === "Platform imports"}
+        restore$={restore}
         close$={() => navigate(editing ? "Profile" : "Timesheet")}
         finish$={(goal) =>
           navigate(
@@ -323,6 +340,9 @@ const App = component$(({ initial, clients }: { initial: Member; clients: Record
         )}
       </main>
     );
+  async function leavePage(name: Page) {
+    if (!invoiceGuard.leave || (await invoiceGuard.leave())) navigate(name);
+  }
   return (
     <div class="shell">
       <WorkspaceNav
@@ -330,10 +350,11 @@ const App = component$(({ initial, clients }: { initial: Member; clients: Record
         w={w}
         send={send}
         page={page.value}
-        navigate$={navigate}
+        navigate$={leavePage}
         signOut$={
           auth
             ? async () => {
+                if (invoiceGuard.leave && !(await invoiceGuard.leave())) return;
                 await forgetImport();
                 await auth.signOut();
                 location.assign("/");
@@ -343,7 +364,10 @@ const App = component$(({ initial, clients }: { initial: Member; clients: Record
       />
       <main>
         {warning}
-        <GettingStarted w={w} navigate$={(target) => navigate(target)} />
+        {context.value.restored && (
+          <p role="status">Workspace restored. Review your records before issuing new invoices.</p>
+        )}
+        <GettingStarted w={w} navigate$={leavePage} />
         {page.value === "Platform imports" ? (
           <ImportData key="import" w={w} send={send} openInvoices$={() => navigate("Invoices")} />
         ) : page.value === "Settings" || page.value === "Profile" ? (
@@ -353,6 +377,8 @@ const App = component$(({ initial, clients }: { initial: Member; clients: Record
             send={send}
             page={page.value}
             navigate$={navigate}
+            read$={() => memberRequest({})}
+            restore$={restore}
             editSetup$={() => {
               error.value = "";
               setup.value = "edit";
@@ -369,6 +395,8 @@ const App = component$(({ initial, clients }: { initial: Member; clients: Record
               setAnalyticsConsent(w.accountId, false);
               forgetGettingStarted(w.accountId);
               forgetPerspective(w.accountId);
+              forgetSidebar(w.accountId);
+              saveInvoiceSplit(w.accountId);
               await auth.signOut({ scope: "local" });
               location.replace("/");
             }}
@@ -417,6 +445,8 @@ const App = component$(({ initial, clients }: { initial: Member; clients: Record
             key="invoices"
             {...perspectiveProps}
             send={send}
+            saveDraft$={saveDraft}
+            guard={invoiceGuard}
             initialInvoiceId={context.value.invoice}
             returnToProject$={
               context.value.returnProject

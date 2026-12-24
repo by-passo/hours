@@ -6,6 +6,7 @@ import {
   type Project,
   type Workspace
 } from "../../../packages/contracts/index.ts";
+import { draftAction, estimateWork } from "../../../packages/billing/index.ts";
 import { clientCatalog } from "./perspective.ts";
 
 type OriginalInvoice = ClockifyHistory["invoices"][number];
@@ -77,13 +78,6 @@ export function invoiceState(i: RecordForDisplay, today: string): InvoiceState {
   if (i.balance < i.total) return "Partial";
   const overdue = "kind" in i ? /^(late|overdue)$/i.test(i.status) : i.due < today;
   return overdue ? "Late" : "Open";
-}
-
-export function draftAction(i: Invoice, clientAddress: string, today: string) {
-  if (i.number) return;
-  if (!i.address && !clientAddress) return "Add address";
-  if (!i.instructions) return "Set payment";
-  if (i.due < today) return "Update due date";
 }
 
 export type InvoiceFilters = {
@@ -192,19 +186,23 @@ function activityTotals() {
   return { open: 0, paid: 0, months: Array.from({ length: 12 }, () => ({ open: 0, paid: 0 })) };
 }
 
+type UnbilledMonth = { month: string; currency: string; amount: number };
+
 // This is a private activity report, never a client balance. Track the
 // historical share separately even when a month contains both kinds of work.
 export function invoiceActivity(
   invoices: RecordForDisplay[],
   currency: string,
   currentYear: string,
-  selectedYear?: string
+  { year: selectedYear, unbilled = [] }: { year?: string; unbilled?: UnbilledMonth[] } = {}
 ) {
   const issued = invoices.filter(
     (i): i is RecordForDisplay & { issued: string } =>
       !!i.number && !!i.issued && i.currency === currency && !("kind" in i && originalState(i))
   );
   const years = new Set(issued.map((i) => i.issued.slice(0, 4)));
+  const estimates = unbilled.filter((row) => row.currency === currency);
+  for (const row of estimates) years.add(row.month.slice(0, 4));
   if (!years.size) years.add(currentYear);
   const choices = [...years].sort().reverse();
   const year = selectedYear && years.has(selectedYear) ? selectedYear : choices[0];
@@ -221,19 +219,58 @@ export function invoiceActivity(
       totals.months[month].paid += received;
     }
   }
-  return { ...all, historical, year, years: choices };
+  const months = all.months.map((m) => ({ ...m, unbilled: 0 }));
+  let totalUnbilled = 0;
+  for (const { month, amount } of estimates) {
+    totalUnbilled += amount;
+    if (month.slice(0, 4) === year) months[Number(month.slice(5, 7)) - 1].unbilled += amount;
+  }
+  return { ...all, months, unbilled: totalUnbilled, historical, year, years: choices };
 }
+
+type BillableSession = { entry: Entry; project: Project; price: number };
 
 export function workByClient(w: Workspace, draftId?: string) {
   const projects = new Map(w.projects.map((p) => [p.id, p]));
-  const clients = new Map<string, { entry: Entry; project: Project }[]>();
+  const clients = new Map<string, BillableSession[]>();
   for (const entry of w.entries) {
     if (!entry.billable || !entry.rate || !entry.end || (entry.invoice && entry.invoice !== draftId)) continue;
     const project = projects.get(entry.project);
     if (!project?.client) continue;
     const work = clients.get(project.client) ?? [];
-    work.push({ entry, project });
+    work.push({ entry, project, price: find(project.rates, entry.rate).price });
     clients.set(project.client, work);
   }
   return clients;
+}
+
+// The chart, footer and New invoice action share the same eligible work.
+// Until issue there is no invoice date: use the session's billing start month.
+export function availableWork(
+  w: Workspace,
+  { client, project }: Pick<InvoiceFilters, "client" | "project">,
+  work = workByClient(w)
+) {
+  const date = new Intl.DateTimeFormat("sv-SE", { timeZone: w.issuer.zone });
+  const unbilled: UnbilledMonth[] = [];
+  let count = 0;
+  let seconds = 0;
+  for (const { id, currency } of w.clients) {
+    if (!currency || (client && id !== client)) continue;
+    const months = new Map<string, BillableSession[]>();
+    for (const row of work.get(id) ?? []) {
+      if (project && row.project.id !== project) continue;
+      const month = date.format(row.entry.start * 1000).slice(0, 7);
+      const sessions = months.get(month) ?? [];
+      sessions.push(row);
+      months.set(month, sessions);
+    }
+    for (const [month, sessions] of months) {
+      const estimate = estimateWork(sessions);
+      count += sessions.length;
+      seconds += estimate.seconds;
+      unbilled.push({ month, currency, amount: estimate.amount });
+    }
+  }
+  return { count, seconds, unbilled };
 }

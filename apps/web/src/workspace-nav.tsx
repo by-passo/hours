@@ -1,4 +1,4 @@
-import { component$, useSignal, useVisibleTask$ } from "@qwik.dev/core";
+import { component$, sync$, useSignal } from "@qwik.dev/core";
 import type { Workspace } from "../../../packages/contracts/index.ts";
 import { logo, type Send } from "../../../packages/ui/common.tsx";
 import {
@@ -17,6 +17,7 @@ import {
 } from "../../../packages/ui/icon.tsx";
 import { Timer } from "../../../packages/ui/timer.tsx";
 import { Tooltip } from "../../../packages/ui/tooltip.tsx";
+import type { Member } from "./settings.tsx";
 import "./workspace.css";
 
 export const destinations = {
@@ -39,55 +40,50 @@ export function initialPage(w: Workspace): Page {
   );
 }
 
+// Cancel only our shortcut synchronously. The button owns both the mobile breakpoint and the toggle.
+const sidebarShortcut = sync$((event: KeyboardEvent, button: HTMLButtonElement) => {
+  if (!event.ctrlKey || event.altKey || event.metaKey || event.shiftKey || event.key.toLowerCase() !== "b") return;
+  if (event.defaultPrevented || event.isComposing || !button.checkVisibility()) return;
+  const target = event.target;
+  if (target instanceof HTMLElement && (target.isContentEditable || target.closest("input, textarea, select, dialog")))
+    return;
+  event.preventDefault();
+  if (!event.repeat) button.click();
+});
+
+const sidebarKey = (account: string) => `hours:sidebar-folded:${account}`;
+export function forgetSidebar(account: string) {
+  try {
+    localStorage.removeItem(sidebarKey(account));
+  } catch {
+    // Storage may be disabled.
+  }
+}
+
 type NavProps = {
-  w: Workspace;
+  w: Member;
   send: Send;
   page: Page;
   navigate$: (page: Page) => void;
   signOut$?: () => void;
 };
 export const WorkspaceNav = component$(({ w, send, page, navigate$, signOut$ }: NavProps) => {
-  const folded = useSignal(false);
-  const sidebar = useSignal<HTMLElement>();
-  useVisibleTask$(({ cleanup }) => {
-    const element = sidebar.value;
-    if (!element) return;
-    let frame = 0;
-    const measure = () => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => {
-        const overflowing = element.scrollHeight > element.clientHeight + 1;
-        element.toggleAttribute("data-overflowing", overflowing);
-        element.toggleAttribute(
-          "data-more-below",
-          overflowing && element.scrollTop + element.clientHeight < element.scrollHeight - 1
-        );
-      });
-    };
-    const resize = new ResizeObserver(measure);
-    const observe = () => {
-      resize.disconnect();
-      resize.observe(element);
-      for (const child of element.children) {
-        resize.observe(child);
-        if (child.tagName === "FOOTER") for (const nested of child.children) resize.observe(nested);
-      }
-      measure();
-    };
-    const changes = new MutationObserver((records) => {
-      if (records.some((record) => record.target === element || (record.target as Element).tagName === "FOOTER"))
-        observe();
-    });
-    changes.observe(element, { childList: true, subtree: true });
-    element.addEventListener("scroll", measure, { passive: true });
-    observe();
-    cleanup(() => {
-      cancelAnimationFrame(frame);
-      element.removeEventListener("scroll", measure);
-      changes.disconnect();
-      resize.disconnect();
-    });
+  const key = sidebarKey(w.accountId);
+  const folded = useSignal(() => {
+    try {
+      return localStorage.getItem(key) === "true";
+    } catch {
+      return false;
+    }
   });
+  function setFolded(value: boolean) {
+    folded.value = value;
+    try {
+      localStorage.setItem(key, String(value));
+    } catch {
+      // Keep the in-memory choice when browser storage is unavailable.
+    }
+  }
   const issuer = w.profile?.name || w.issuer.name || "My workspace";
   const ownerLabel = signOut$ ? "Workspace owner" : "Shared local owner · use sample data only";
   const initials = issuer
@@ -111,73 +107,71 @@ export const WorkspaceNav = component$(({ w, send, page, navigate$, signOut$ }: 
     </Tooltip>
   );
   return (
-    <aside class="sidebar" ref={sidebar} data-folded={String(folded.value)}>
-      <div class="sidebar-heading">
-        {logo()}
-        <Tooltip
-          key="fold"
-          class="sidebar-fold"
-          tip={toggleLabel}
-          aria-expanded={!folded.value}
-          onClick$={() => (folded.value = !folded.value)}
-        >
-          {/* Keep the slot stable: removing the mark on expand breaks projection in Qwik RC6. */}
-          <span class="logo" aria-hidden="true">
-            <span />
-          </span>
-          <Icon icon={Sidebar} size={20} />
-        </Tooltip>
-      </div>
-      {w.projects.length ? (
-        <Timer key="timer" data={w} send={send} manual />
-      ) : (
-        <button key="project" class="timer-empty" onClick$={() => navigate$("Projects")}>
-          Add a project to start tracking
-        </button>
-      )}
-      {!w.entries.some((e) => !e.end) && (
-        <Tooltip
-          key="expand"
-          class="expand-timer"
-          tip="Expand to start tracking"
-          onClick$={() => (folded.value = false)}
-        >
-          <Icon icon={TimerIcon} size={20} />
-        </Tooltip>
-      )}
-      <nav aria-label="Workspace">
-        <small>Track</small>
-        {link("Timesheet")}
-        {link("Reports")}
-        <small>Manage</small>
-        {link("Projects")}
-        {link("Clients")}
-        {link("Invoices")}
-        {link("Platform imports")}
-      </nav>
-      <footer>
-        <div class="sidebar-settings">{link("Settings")}</div>
-        <div class="workspace-owner">
+    <aside class="sidebar" data-folded={String(folded.value)}>
+      <div class="sidebar-scroll">
+        <div class="sidebar-heading">
+          {logo()}
           <Tooltip
-            class="profile-link"
-            tip="Profile settings"
-            aria-description={`${issuer}, ${ownerLabel}`}
-            onClick$={() => navigate$("Profile")}
+            key="fold"
+            class="sidebar-fold"
+            tip={`${toggleLabel} (Ctrl+B)`}
+            aria-label={toggleLabel}
+            aria-keyshortcuts="Control+B"
+            aria-expanded={!folded.value}
+            document:onKeyDown$={sidebarShortcut}
+            onClick$={() => setFolded(!folded.value)}
           >
-            <span class="avatar" aria-hidden="true">
-              {initials}
+            {/* Keep the slot stable: removing the mark on expand breaks projection in Qwik RC6. */}
+            <span class="logo" aria-hidden="true">
+              <span />
             </span>
-            <span class="profile-label">
-              <strong>{issuer}</strong>
-              <small>{ownerLabel}</small>
-            </span>
+            <Icon icon={Sidebar} size={20} />
           </Tooltip>
-          {signOut$ && (
-            <Tooltip key="logout" tip="Sign out" onClick$={signOut$}>
-              <Icon icon={SignOut} size={18} />
-            </Tooltip>
-          )}
         </div>
+        {w.projects.length ? (
+          <Timer key="timer" data={w} send={send} manual />
+        ) : (
+          <button key="project" class="timer-empty" onClick$={() => navigate$("Projects")}>
+            Add a project to start tracking
+          </button>
+        )}
+        {!w.entries.some((e) => !e.end) && (
+          <Tooltip key="expand" class="expand-timer" tip="Expand to start tracking" onClick$={() => setFolded(false)}>
+            <Icon icon={TimerIcon} size={20} />
+          </Tooltip>
+        )}
+        <nav aria-label="Workspace">
+          <small>Track</small>
+          {link("Timesheet")}
+          {link("Reports")}
+          <small>Manage</small>
+          {link("Projects")}
+          {link("Clients")}
+          {link("Invoices")}
+          {link("Platform imports")}
+        </nav>
+        <div class="sidebar-settings">{link("Settings")}</div>
+      </div>
+      <footer class="workspace-owner">
+        <Tooltip
+          class="profile-link"
+          tip="Profile settings"
+          aria-description={`${issuer}, ${ownerLabel}`}
+          onClick$={() => navigate$("Profile")}
+        >
+          <span class="avatar" aria-hidden="true">
+            {initials}
+          </span>
+          <span class="profile-label">
+            <strong>{issuer}</strong>
+            <small>{ownerLabel}</small>
+          </span>
+        </Tooltip>
+        {signOut$ && (
+          <Tooltip key="logout" tip="Sign out" onClick$={signOut$}>
+            <Icon icon={SignOut} size={18} />
+          </Tooltip>
+        )}
       </footer>
     </aside>
   );

@@ -1,5 +1,5 @@
 import { component$, useSignal } from "@qwik.dev/core";
-import { duration } from "../../../packages/tracking/index.ts";
+import { duration, localDay } from "../../../packages/tracking/index.ts";
 import { money, now, type Send } from "../../../packages/ui/common.tsx";
 import { DatePicker } from "../../../packages/ui/date-picker.tsx";
 import { ArrowRight, CaretLeft, CaretRight, Icon } from "../../../packages/ui/icon.tsx";
@@ -45,6 +45,7 @@ export const Tracking = component$((props: Props & { reports: boolean }) => {
   });
   const anchor = useSignal<number | null>(null);
   const reportDay = useSignal<number | null>(null);
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const at = now();
   const today = midnight(at);
   const selected = anchor.value ?? today;
@@ -190,10 +191,11 @@ export const Tracking = component$((props: Props & { reports: boolean }) => {
           <div class="work-pager">
             {previous}
             <DatePicker
-              value={selected}
-              today={today}
+              key="timesheet-date"
+              value={localDay(selected, zone)}
+              today={localDay(today, zone)}
               weekLabel={single ? undefined : weekLabel(week.days)}
-              onChange$={(start) => (anchor.value = start)}
+              onChange$={(date) => (anchor.value = Date.parse(`${date}T00:00`) / 1000)}
             />
             {next}
           </div>
@@ -202,7 +204,7 @@ export const Tracking = component$((props: Props & { reports: boolean }) => {
         <div class="work-inline work-view-controls">
           <SegmentedTabs label="Timesheet view" items={views} value={view.value} onChange$={change} />
           <div class="work-inline work-total">
-            <small>{Intl.DateTimeFormat().resolvedOptions().timeZone}</small>
+            <small>{zone}</small>
             <small>{single ? "Day" : "Week"} total</small>
             <b>{duration(single ? day.seconds : week.seconds)}</b>
           </div>
