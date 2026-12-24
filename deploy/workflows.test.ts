@@ -1,7 +1,97 @@
-import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { expect, test } from "vite-plus/test";
 
 const read = (name: string) => readFileSync(`.github/workflows/${name}.yml`, "utf8");
+
+function prepare(target: string, settings: Record<string, string> = {}) {
+  const dir = mkdtempSync(join(tmpdir(), "hours-build-"));
+  const files = {
+    GITHUB_ENV: join(dir, "env"),
+    GITHUB_OUTPUT: join(dir, "output"),
+    GITHUB_STEP_SUMMARY: join(dir, "summary")
+  };
+  try {
+    for (const path of Object.values(files)) writeFileSync(path, "");
+    const result = spawnSync(process.execPath, ["deploy/prepare-build.ts", target], {
+      encoding: "utf8",
+      env: { ...files, ...settings }
+    });
+    return {
+      status: result.status,
+      log: result.stdout + result.stderr,
+      env: readFileSync(files.GITHUB_ENV, "utf8"),
+      output: readFileSync(files.GITHUB_OUTPUT, "utf8"),
+      summary: readFileSync(files.GITHUB_STEP_SUMMARY, "utf8")
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test("a preview without a backend runs the PR checks even when its domain is already set", () => {
+  const pr = prepare("pr");
+  expect(pr.status).toBe(0);
+  expect(pr.env).toContain("HOURS_DOMAIN=preview.hours.example");
+  expect(pr.env).toContain("VITE_SUPABASE_URL=https://project.example.com");
+  expect(pr.env).toContain("VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_example");
+  expect(pr.output).not.toContain("release=true");
+  expect(pr.log).not.toContain("::warning::");
+  for (const domain of ["", "hours-preview.passo.works"]) {
+    const preview = prepare("preview", {
+      HOURS_DOMAIN: domain,
+      VITE_SUPABASE_URL: "",
+      VITE_SUPABASE_PUBLISHABLE_KEY: ""
+    });
+    expect(preview.status).toBe(0);
+    expect(preview.env).toBe(pr.env);
+    expect(preview.output).not.toContain("release=true");
+    expect(preview.summary).toContain("Preview not deployed");
+    expect(preview.summary).toContain("PREVIEW_SUPABASE_PROJECT_REF");
+    expect(preview.summary.includes("PREVIEW_DOMAIN")).toBe(!domain);
+    expect(preview.log).toContain("::warning::");
+  }
+});
+
+test("partial preview configuration and missing production settings never get test defaults", () => {
+  for (const result of [
+    prepare("preview", { HOURS_DOMAIN: "hours-preview.example", SUPABASE_PROJECT_REF: "abcdefghijklmnopqrst" }),
+    prepare("preview", { SUPABASE_PROJECT_REF: "abcdefghijklmnopqrst" }),
+    prepare("production")
+  ]) {
+    expect(result.status).not.toBe(0);
+    expect(result.env).toBe("");
+    expect(result.output).not.toContain("release=true");
+    expect(result.log).toContain("SUPABASE_URL");
+    expect(result.log).toContain("SUPABASE_PUBLISHABLE_KEY");
+  }
+  const noDomain = prepare("preview", { VITE_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_fixture" });
+  expect(noDomain.status).not.toBe(0);
+  expect(noDomain.log).toContain("PREVIEW_DOMAIN");
+  expect(noDomain.log).not.toContain("sb_publishable_fixture");
+});
+
+test("configured branches use their own public settings and only upload tested assets", () => {
+  for (const target of ["preview", "production"]) {
+    const result = prepare(target, {
+      HOURS_DOMAIN: `${target}.example.org`,
+      SUPABASE_PROJECT_REF: "abcdefghijklmnopqrst",
+      VITE_SUPABASE_URL: "https://abcdefghijklmnopqrst.supabase.co",
+      VITE_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_fixture"
+    });
+    expect(result.status).toBe(0);
+    expect(result.output).toContain("release=true");
+    expect(result.env).toBe("");
+    expect(read(`deploy-${target}`)).toContain("if: needs.validation.outputs.artifact-id != ''");
+  }
+  const validation = read("validation");
+  expect(validation).toContain("node deploy/prepare-build.ts");
+  expect(validation).toContain("value: ${{ jobs.build.outputs.artifact-id }}");
+  expect(validation).toContain("artifact-id: ${{ steps.upload.outputs.artifact-id }}");
+  expect(validation.match(/if: steps\.config\.outputs\.release == 'true'/g)).toHaveLength(2);
+});
 
 test("only protected branch pushes trigger releases, after all validation", () => {
   for (const [file, branch, target] of [
