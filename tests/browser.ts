@@ -7,6 +7,7 @@ import { createServer } from "vite-plus";
 import { startSupabase } from "../apps/dev-cli/src/runtime/supabase.ts";
 import { localWorkspace, localWorkspaceOrigins } from "../packages/contracts/local.ts";
 import { checkClockify } from "./clockify-browser.ts";
+import { emailCode } from "./otp-email.ts";
 import { checkWorkspaceRestore } from "./workspace-restore-browser.ts";
 
 // Exercise the hosted sign-in path with a disposable account, not the shared dev workspace.
@@ -18,8 +19,14 @@ async function readCode(recipient: string) {
   const [message] = (await response.json()).messages;
   assert.ok(message, "Missing Passo Hours email in Mailpit");
   const mail = await fetch(`${local.VITE_MAILPIT_URL}/api/v1/message/${message.ID}`);
-  const code = (await mail.json()).Text.match(/\b\d{6}\b/)?.[0];
-  assert.ok(code, "Expected a six-digit code in the local email template");
+  const body = await mail.json();
+  const code = emailCode(body);
+  assert.ok(
+    code,
+    body.HTML?.includes("Passo Hours")
+      ? "Expected a six-digit code in the delivered Passo Hours email"
+      : "Local Supabase did not deliver the configured Passo Hours template"
+  );
   return code;
 }
 
