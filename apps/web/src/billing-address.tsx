@@ -1,6 +1,7 @@
 import { component$, useId, useSignal, useTask$ } from "@qwik.dev/core";
-import { parseLegacyAddress, type BillingAddress } from "../../../packages/contracts/address.ts";
+import { formatBillingAddress, parseLegacyAddress, type BillingAddress } from "../../../packages/contracts/address.ts";
 import type { Client } from "../../../packages/contracts/index.ts";
+import { field } from "../../../packages/ui/common.tsx";
 import { SearchPicker } from "../../../packages/ui/search-picker.tsx";
 import { Select } from "../../../packages/ui/select.tsx";
 import { countryChoice, matchingCountries } from "./countries.ts";
@@ -8,7 +9,27 @@ import { lookupPostal, postalProvider, postalService, type PostalMatch } from ".
 
 const empty: BillingAddress = { street: "", unit: "", district: "", city: "", region: "", postalCode: "" };
 
-export const BillingAddressFields = component$(({ client, disabled }: { client?: Client; disabled: boolean }) => {
+type AddressSource = Pick<Client, "billingAddress" | "address" | "country">;
+
+export function readAddress(data: FormData) {
+  const country = field(data, "country").trim() || undefined;
+  const billingAddress: BillingAddress | undefined =
+    field(data, "addressMode") === "structured"
+      ? {
+          street: field(data, "street"),
+          unit: field(data, "unit"),
+          district: field(data, "district"),
+          city: field(data, "city"),
+          region: field(data, "region"),
+          postalCode: field(data, "postalCode")
+        }
+      : undefined;
+  const address = billingAddress ? formatBillingAddress(billingAddress, country) : field(data, "address").trim();
+  return { address, billingAddress, country };
+}
+
+type AddressProps = { client?: AddressSource; disabled: boolean };
+export const BillingAddressFields = component$(({ client, disabled }: AddressProps) => {
   const id = useId();
   const parsed =
     !client?.billingAddress && client?.address ? parseLegacyAddress(client.address, client.country) : undefined;

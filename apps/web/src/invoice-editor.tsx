@@ -11,20 +11,29 @@ import {
   type Workspace
 } from "../../../packages/contracts/index.ts";
 import { draftTotals, nextNumber } from "../../../packages/billing/index.ts";
-import { containsPortalLink } from "../../../packages/billing/instructions.ts";
+import { hasPaymentInstructions, containsPortalLink } from "../../../packages/billing/instructions.ts";
 import { commonSchedule, shift, type Period } from "../../../packages/billing/calendar.ts";
 import { duration, localDay } from "../../../packages/tracking/index.ts";
 import { money, now, target, type Send } from "../../../packages/ui/common.tsx";
 import { DateInput } from "../../../packages/ui/date-input.tsx";
-import { ArrowLeft, Icon } from "../../../packages/ui/icon.tsx";
+import { ArrowLeft, Eye, Icon, Pencil } from "../../../packages/ui/icon.tsx";
 import { SegmentedTabs } from "../../../packages/ui/primitives.tsx";
 import { Tooltip } from "../../../packages/ui/tooltip.tsx";
-import { InvoiceDocument, type InvoiceDocumentModel } from "../../../packages/ui/invoice-document.tsx";
+import {
+  InvoiceDocument,
+  defaultOrder,
+  type DocumentEditor,
+  type InvoiceDocumentModel
+} from "../../../packages/ui/invoice-document.tsx";
 import { available, startingRange, type WorkRow } from "./invoice-work.ts";
 import { InvoicePeriods } from "./invoice-periods.tsx";
-import { InvoiceTasks } from "./invoice-tasks.tsx";
+import { documentLines } from "../../../packages/billing/presentation.ts";
+import { InvoiceDisplayControls, displaySelection, initialDisplay, type Details } from "./invoice-display.tsx";
+import { InvoiceDates } from "./invoice-dates.tsx";
+import { InvoiceAddress } from "./invoice-address.tsx";
+import { moveBlock, previewDrops } from "./invoice-layout.ts";
 import { InvoiceDescription, descriptionText } from "./invoice-description.tsx";
-import { fullDate, periodLabel } from "./period-labels.ts";
+import { periodLabel } from "./period-labels.ts";
 import { PerspectiveControls, WorkspaceHeader } from "./perspective-header.tsx";
 import { InvoiceDivider } from "./invoice-divider.tsx";
 import type { Member } from "./settings.tsx";
@@ -32,16 +41,6 @@ import { PaymentInstructions } from "./payment-instructions.tsx";
 import { paymentDefaults } from "./payment-copy.ts";
 import { draftAutosave, type DraftStatus, type InvoiceGuard, type SaveDraft } from "./draft-autosave.ts";
 import "./invoice-work.css";
-
-// Reservation identifiers belong to the editor, never the public document.
-function documentLines(lines: Invoice["lines"], fallback: string) {
-  return lines.map(({ description, price, seconds, amount }) => ({
-    description: description ?? fallback,
-    price,
-    seconds,
-    amount
-  }));
-}
 
 export function sheet(w: Workspace, invoice: Invoice): InvoiceDocumentModel {
   const client = find(w.clients, invoice.client);
@@ -52,7 +51,7 @@ export function sheet(w: Workspace, invoice: Invoice): InvoiceDocumentModel {
     address: invoice.address ?? client.address,
     issuerDetails: invoice.issuerDetails,
     due: invoice.due,
-    issued: invoice.issued,
+    issued: invoice.issued ?? invoice.issueDate,
     number: invoice.number,
     servicePeriod: invoice.from && invoice.through ? `${invoice.from} – ${invoice.through}` : undefined,
     instructions: invoice.instructions,
@@ -60,7 +59,11 @@ export function sheet(w: Workspace, invoice: Invoice): InvoiceDocumentModel {
     note: invoice.note,
     total: invoice.total,
     currency: invoice.currency,
-    lines: documentLines(invoice.lines, invoice.description)
+    paymentLinks: invoice.paymentLinks,
+    instructionIndex: invoice.instructionIndex,
+    order: invoice.order,
+    summary: invoice.display && invoice.display.mode !== "single" ? invoice.description : undefined,
+    lines: documentLines(invoice)
   };
 }
 
@@ -98,7 +101,9 @@ function loadDraft(
     ? { from: invoice.from ?? reserved[0]?.day ?? today, through: invoice.through ?? reserved.at(-1)?.endDay ?? today }
     : startingRange(scoped.rows, today, scoped.schedule);
   const selected = invoice ? reserved : inRange(scoped.rows, range);
-  const last = w.invoices.find((i) => i.client === client);
+  const details = new Map<string, Details>(
+    invoice?.display?.rows.map(({ id, description, tags }) => [id, { description, tags }])
+  );
   const customer = find(w.clients.filter(hasCurrency), client);
   const parts: DescriptionPart[] =
     invoice?.descriptionParts ?? (invoice ? [invoice.description] : [{ field: "project" }, " · ", { field: "period" }]);
@@ -110,10 +115,16 @@ function loadDraft(
   return {
     ...range,
     project,
+    display: invoice?.display ?? initialDisplay,
+    details,
+    issueDate: invoice?.issueDate ?? today,
+    paymentLinks: invoice?.paymentLinks ?? [],
+    instructionIndex: invoice?.instructionIndex ?? 0,
+    order: invoice?.order ?? defaultOrder,
     due: invoice?.due ?? shift(today, customer.terms ?? 10),
     parts,
-    address: invoice?.address ?? (customer.address || last?.address || ""),
-    issuerDetails: invoice?.issuerDetails ?? last?.issuerDetails ?? "",
+    address: invoice?.address || customer.address,
+    issuerDetails: invoice?.issuerDetails || w.billingProfile?.address || "",
     note: invoice?.note ?? "",
     instructions: invoice?.instructions ?? "",
     instructionLanguage: invoice ? (invoice.instructionLanguage ?? "en") : paymentDefaults(customer).language,
@@ -151,6 +162,11 @@ function prepareDraft(
     from: edit.from,
     through: edit.through,
     due: edit.due,
+    issueDate: edit.issueDate,
+    display: displaySelection(edit.display, selected, snapshot.issuer.name, edit.details),
+    order: edit.order,
+    paymentLinks: edit.paymentLinks,
+    instructionIndex: edit.instructionIndex,
     note: edit.note.trim(),
     issuerDetails: edit.issuerDetails.trim(),
     address: edit.address.trim(),
@@ -173,7 +189,8 @@ function prepareDraft(
       blocked = "This work changed. Reopen the draft before saving.";
     }
   }
-  const reviewLinks = /https?:\/\//i.test(input.instructions) && edit.reviewedTotal !== amounts.total;
+  const reviewLinks =
+    (edit.paymentLinks.length > 0 || /https?:\/\//i.test(input.instructions)) && edit.reviewedTotal !== amounts.total;
   if (reviewLinks) input.checkLinks = true;
   if (containsPortalLink(input)) blocked = "Remove the private portal link before saving.";
   else if (description.length > 300) blocked = "Shorten the public description to 300 characters.";
@@ -196,6 +213,7 @@ type EditorProps = {
   initialProjectId?: string;
   send: Send;
   saveDraft$: SaveDraft;
+  icon$: (host: string) => Promise<string | undefined>;
   guard: InvoiceGuard;
   payment?: boolean;
   changeClient$: (id: string) => void;
@@ -211,6 +229,7 @@ export const InvoiceEditor = component$(
     initialProjectId,
     send,
     saveDraft$,
+    icon$,
     guard,
     payment,
     changeClient$,
@@ -247,6 +266,28 @@ export const InvoiceEditor = component$(
     const state = useSignal(() => prepare(initial));
     const form = useSignal<HTMLDivElement>();
     const dock = useSignal<HTMLDivElement>();
+    const view = useSignal<"edit" | "raw">("edit");
+    const address = useSignal<"issuer" | "client">();
+    const previewTools: DocumentEditor = {
+      address$: (party) => (address.value = party),
+      note$: (note) => patch({ note }),
+      focus$: (area) => {
+        const root = form.value;
+        if (typeof area === "number") {
+          root?.querySelector<HTMLButtonElement>(`.payment-preview[data-payment-block="${area}"] button`)?.click();
+          return;
+        }
+        const el = root?.querySelector<HTMLElement>(
+          area === "description" ? ".description-editor" : ".payment-copy > textarea"
+        );
+        el?.focus();
+        el?.scrollIntoView({ block: "center" });
+      },
+      move$: (from, to) => {
+        const change = moveBlock(state.value.edit, from, to);
+        if (change) patch(change);
+      }
+    };
     const paymentSection = useSignal<HTMLElement>();
     const active = useSignal<Section>(payment ? "payment" : "work");
     function scrollContainer() {
@@ -266,6 +307,7 @@ export const InvoiceEditor = component$(
     useVisibleTask$(
       ({ cleanup }) => {
         const panes = form.value!.parentElement!;
+        cleanup(previewDrops(panes, previewTools.move$));
         const target = paymentSection.value!;
         const update = () => {
           const root = scrollContainer();
@@ -364,8 +406,10 @@ export const InvoiceEditor = component$(
     else if (changedIdentity) problem = "The issuer or client changed. Reopen the draft to review the details.";
     else if (blocked) problem = blocked;
     else if (!description) problem = "Add a public description under Work.";
-    else if (!input.address || !input.instructions || !input.due || input.due < today)
-      problem = "Check the client address, payment instructions and due date under Payment.";
+    else if (edit.issueDate > today)
+      problem = "This draft has a future issue date. Choose today or earlier to issue now.";
+    else if (!input.address || !hasPaymentInstructions(input) || !input.due || input.due < edit.issueDate)
+      problem = "Check the client address in the preview, payment instructions and due date.";
     else if (reviewLinks) problem = "The total changed. Check links under Payment before issuing.";
     const preview: InvoiceDocumentModel = {
       draft: true,
@@ -373,14 +417,18 @@ export const InvoiceEditor = component$(
       issuerDetails: input.issuerDetails,
       recipient: customer.name,
       address: input.address ?? "",
-      issued: today,
+      issued: edit.issueDate,
+      order: edit.order,
+      paymentLinks: edit.paymentLinks,
+      instructionIndex: edit.instructionIndex,
+      summary: edit.display.mode === "single" ? undefined : input.description,
       due: input.due,
       currency: customer.currency,
       note: input.note,
       instructions: input.instructions,
       instructionLanguage: input.instructionLanguage,
       servicePeriod: `${edit.from} – ${edit.through}`,
-      lines: documentLines(amounts.lines, input.description),
+      lines: documentLines({ ...input, lines: amounts.lines }),
       total: amounts.total
     };
     const count = selected.length;
@@ -397,7 +445,7 @@ export const InvoiceEditor = component$(
         goTo(blocked || !description ? "work" : "payment");
         return;
       }
-      const expectedNumber = nextNumber(w, today).number;
+      const expectedNumber = nextNumber(w, edit.issueDate).number;
       if (
         !confirm(
           `Issue ${expectedNumber} to ${customer.name} for ${money(amounts.total, customer.currency)} ${customer.currency}?\n\nThis is permanent and visible in any active client portal. No email will be sent.`
@@ -525,13 +573,21 @@ export const InvoiceEditor = component$(
                   {startedBefore.length === 1 ? "it started" : "they started"}.
                 </p>
               )}
-              <InvoiceTasks
+              <InvoiceDisplayControls
+                display={edit.display}
+                change$={(display) => patch({ display })}
+                details={edit.details}
+                detail$={(id, change) => {
+                  const details = new Map(state.value.edit.details);
+                  details.set(id, { ...details.get(id), ...change });
+                  patch({ details });
+                }}
                 rows={visible}
                 selected={edit.selected}
                 total={amounts.total}
                 zone={zone}
                 currency={customer.currency}
-                change$={(selected) => patch({ selected })}
+                select$={(selected) => patch({ selected })}
               />
               {edit.legacy.size > 0 && (
                 <div class="row invoice-link-review">
@@ -543,57 +599,30 @@ export const InvoiceEditor = component$(
             </section>
             <section class="invoice-form" key="payment" ref={paymentSection} aria-label="Payment">
               <h2 class="invoice-section-heading">Payment</h2>
-              <div class="invoice-fields">
-                <label>
-                  Issue date
-                  <input readOnly value={fullDate.format(new Date(today))} />
-                </label>
-                <DateInput
-                  key="due"
-                  label="Due date"
-                  required
-                  today={today}
-                  min={today}
-                  value={edit.due}
-                  change$={(due) => patch({ due })}
-                />
-                <label>
-                  Currency
-                  <input readOnly value={customer.currency} />
-                </label>
-              </div>
+              <InvoiceDates
+                today={today}
+                issueDate={edit.issueDate}
+                due={edit.due}
+                terms={customer.terms ?? 10}
+                change$={(dates) => patch(dates)}
+              />
               <small>
-                Issue date is set on confirmation in {zone}.
-                {customer.terms !== undefined &&
-                  (customer.terms === 0
-                    ? " The default due date is the day the draft is started."
-                    : ` The default due date is ${customer.terms} days from draft creation.`)}
-                {!!customer.methods?.length && ` Preferred methods: ${customer.methods.join(", ")}.`}
+                {customer.currency} · {zone}
+                {!!customer.methods?.length && ` · Preferred methods: ${customer.methods.join(", ")}`}
               </small>
-              <div class="invoice-parties">
-                <label>
-                  Bill from · {snapshot.issuer.name}
-                  <textarea
-                    rows={3}
-                    maxLength={500}
-                    value={initial.issuerDetails}
-                    onInput$={(_, el) => patch({ issuerDetails: el.value })}
-                    placeholder="Address, tax ID and contact details"
-                  />
-                </label>
-                <label>
-                  Bill to · {customer.name}
-                  <textarea
-                    rows={3}
-                    required
-                    maxLength={500}
-                    value={initial.address}
-                    onInput$={(_, el) => patch({ address: el.value })}
-                    placeholder="Client billing address and contact"
-                  />
-                </label>
-              </div>
               <PaymentInstructions
+                links={edit.paymentLinks}
+                icon$={icon$}
+                update$={(paymentLinks, removed) =>
+                  patch({
+                    paymentLinks,
+                    instructionIndex:
+                      removed !== undefined && removed < edit.instructionIndex
+                        ? edit.instructionIndex - 1
+                        : edit.instructionIndex,
+                    reviewedTotal: reviewLinks ? edit.reviewedTotal : amounts.total
+                  })
+                }
                 client={customer}
                 language={edit.instructionLanguage}
                 text={edit.instructions}
@@ -614,16 +643,6 @@ export const InvoiceEditor = component$(
                   </button>
                 </div>
               )}
-              <label>
-                Note to client
-                <textarea
-                  rows={3}
-                  maxLength={700}
-                  value={initial.note}
-                  onInput$={(_, el) => patch({ note: el.value })}
-                  placeholder="Optional"
-                />
-              </label>
               <small>
                 These details appear on the invoice and in any active portal for this client. Never include passwords or
                 private portal credentials.
@@ -631,9 +650,31 @@ export const InvoiceEditor = component$(
             </section>
           </div>
           <section class="invoice-live" aria-label="Live invoice preview" tabIndex={0}>
-            <InvoiceDocument invoice={preview} />
+            <InvoiceDocument invoice={preview} edit={view.value === "edit" ? previewTools : undefined} />
+            <div class="preview-dock">
+              <SegmentedTabs
+                label="Preview mode"
+                value={view.value}
+                items={[
+                  { value: "edit", label: "Edit invoice preview", icon: Pencil },
+                  { value: "raw", label: "View PDF output", icon: Eye }
+                ]}
+                onChange$={(value) => (view.value = value)}
+              />
+            </div>
           </section>
         </div>
+        {address.value && (
+          <InvoiceAddress
+            w={w}
+            send={send}
+            client={address.value === "client" ? find(w.clients, client) : undefined}
+            close$={(value) => {
+              if (value) patch(address.value === "client" ? { address: value } : { issuerDetails: value });
+              address.value = undefined;
+            }}
+          />
+        )}
         <div class="invoice-dock" ref={dock}>
           <div class="invoice-actions" role="group" aria-label="Invoice actions">
             <Tooltip

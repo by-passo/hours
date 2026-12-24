@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { createServer } from "vite-plus";
 import { empty, type InvoiceDraft, type Workspace } from "../packages/contracts/index.ts";
+import { portalData } from "../packages/billing/portal.ts";
 import { billing } from "../packages/billing/index.ts";
 import { qwikClient } from "../packages/ui/build.ts";
 
@@ -60,8 +61,23 @@ try {
   const saves: InvoiceDraft[] = [];
   const applied = new Map<string, unknown>();
   let loseResponse = false;
-  await page.route("**/api/member", (route) => {
+  await page.route("**/api/member", async (route) => {
     const { action, input, operation } = route.request().postDataJSON();
+    if (action === "payment_icon") {
+      assert.equal(input.includes("/"), false);
+      return route.fulfill({
+        json: {
+          icon: await page.evaluate(() => {
+            const canvas = document.createElement("canvas");
+            canvas.width = canvas.height = 32;
+            const context = canvas.getContext("2d")!;
+            context.fillStyle = "#ec519a";
+            context.fillRect(0, 0, 32, 32);
+            return canvas.toDataURL();
+          })
+        }
+      });
+    }
     if (action && !applied.has(operation)) {
       if (action === "save_invoice_draft") saves.push(input);
       const result = billing(current, { action, input }, Date.parse("2026-12-23T12:00:00Z") / 1000);
@@ -74,6 +90,9 @@ try {
     return route.fulfill({ json: { ...current, savedDraft: applied.get(operation) } });
   });
   const errors: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "error" && message.text().includes("QWIK ERROR")) errors.push(message.text());
+  });
   page.on("pageerror", (error) => errors.push(error.message));
   const button = (name: string | RegExp) => page.getByRole("button", { name, exact: true });
   await page.goto(`${server.resolvedUrls!.local[0]}invoices`);
@@ -179,7 +198,7 @@ try {
   await form.evaluate((el) => (el.scrollTop = el.scrollHeight));
   assert.equal((await dock.boundingBox())!.y, initialDock.y);
   const paymentBox = (await payment.boundingBox())!;
-  assert(paymentBox.y + paymentBox.height < initialDock.y, "Even the final note clears the floating dock");
+  assert(paymentBox.y + paymentBox.height < initialDock.y, "The entire payment section clears the floating dock");
   await button("Work").click();
   await page.waitForFunction(() => document.querySelector(".invoice-inputs")!.scrollTop === 0);
   assert.equal(await button("This week").count(), 0);
@@ -187,7 +206,10 @@ try {
   assert.equal(saves.length, 0);
   await button("Last week").click();
   await page.getByText("One session starts in this period and ends later.", { exact: false }).waitFor();
+  assert.equal(await page.locator(".invoice-task").count(), 0);
+  await button("Review entries").click();
   assert(await page.getByRole("checkbox", { name: "Include 2026-12-20 Project" }).isChecked());
+  await button("Done").click();
   await page.getByText("1 selected · 00:30:00", { exact: true }).waitFor();
   const from = page.getByLabel("From", { exact: true });
   const through = page.getByLabel("Through", { exact: true });
@@ -196,7 +218,9 @@ try {
   await through.fill("23/12/2026");
   await from.fill("21/12/2026");
   await page.getByText("One session started before this period", { exact: false }).waitFor();
+  await button("Review entries").click();
   assert.equal(await page.getByRole("checkbox", { name: "Include 2026-12-20 Project" }).count(), 0);
+  await button("Done").click();
   assert.equal(await button("Last week").getAttribute("aria-pressed"), "false");
   await from.fill("14/12/2026");
   await through.fill("20/12/2026");
@@ -206,7 +230,8 @@ try {
   assert(await periods.getByRole("button", { name: /This week.*No available work/ }).isDisabled());
   await periods.getByRole("button", { name: /Last week.*00:30:00/ }).click();
   const description = page.getByRole("textbox", { name: "Public description" });
-  const output = page.locator(".description-output p");
+  const waitForDescription = (value: string) =>
+    page.waitForFunction((text) => document.querySelector(".description-output p")?.textContent === text, value);
   assert.equal(await description.locator("[data-field]").count(), 2);
   await description.fill("Work");
   await page.getByText("Draft saved", { exact: true }).waitFor();
@@ -217,45 +242,52 @@ try {
   await page.getByRole("alert").filter({ hasText: "payment instructions" }).waitFor();
   await description.press("Control+End");
   await button("Insert time").click();
-  assert.equal(await output.textContent(), "Work00:30:00");
+  await waitForDescription("Work00:30:00");
   await description.press("ArrowLeft");
   await description.press("Enter");
-  assert.equal(await output.textContent(), "Work\n00:30:00");
+  await waitForDescription("Work\n00:30:00");
   await description.press("Control+End");
   await description.press("Backspace");
   assert.equal(await description.locator("[data-field]").count(), 0);
-  assert.equal(await output.textContent(), "Work");
+  await waitForDescription("Work");
   await description.fill("Services");
   await button("Insert time").dragTo(description, { targetPosition: { x: 220, y: 20 } });
-  assert.equal(await output.textContent(), "Services00:30:00");
+  await waitForDescription("Services00:30:00");
   await description.locator("[data-field=time]").dragTo(description, { targetPosition: { x: 11, y: 20 } });
-  assert.equal(await output.textContent(), "00:30:00Services");
+  await waitForDescription("00:30:00Services");
   await description.press("Control+Home");
   await description.press("Enter");
   await description.press("Control+Home");
   await description.press("A");
-  assert.equal(await output.textContent(), "A\n00:30:00Services");
+  await waitForDescription("A\n00:30:00Services");
+  await description.fill("Work");
+  await button("Insert time").dragTo(live.locator(".paper-work-region"));
+  await waitForDescription("Work00:30:00");
   await description.fill("Work");
   await button("Payment").click();
   const instructions = page.getByLabel("Payment instructions", { exact: true });
-  await button("Add instructions").click();
-  const dialog = page.getByRole("dialog", { name: "Add instructions" });
-  assert(await dialog.getByLabel("Pix link", { exact: true }).isChecked());
   assert.equal(await button("Português").getAttribute("aria-pressed"), "true");
-  await dialog.getByLabel("Pix URL").fill("https://pay.example.test/one");
-  await dialog.getByLabel("Direct Pix transfer").check();
-  await dialog.getByLabel("Pix key").fill("test-key");
-  await dialog.getByLabel("Recipient").fill("Example Studio");
-  await dialog.getByLabel("Institution").fill("Test bank");
-  await dialog.getByLabel("Pix link", { exact: true }).uncheck();
-  await dialog.getByLabel("Pix link", { exact: true }).check();
-  assert.equal(await dialog.getByLabel("Pix URL").inputValue(), "https://pay.example.test/one");
+  await button("Pix link").click();
+  const dialog = page.locator(".instruction-dialog");
+  await dialog.getByLabel("Pix URL").pressSequentially("https://pay.example.test/one", { delay: 15 });
+  await dialog.getByLabel("BRL per USD").fill("5.10");
+  await dialog.getByLabel("Rate date").fill("10/12/2026");
+  await dialog.locator(".provider-icon img").waitFor();
+  assert.equal(await dialog.getByLabel("BRL per USD").inputValue(), "5.10");
+  assert.equal(await dialog.getByLabel("Rate date").inputValue(), "10/12/2026");
   await page.setViewportSize({ width: 355, height: 740 });
   await dialog.evaluate((el) => el.scrollTo(0, 0));
   assert(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth));
   if (process.env.DELTA_SCRATCH_DIR)
     await page.screenshot({ path: `${process.env.DELTA_SCRATCH_DIR}/payment-narrow.png` });
   await page.setViewportSize({ width: 1100, height: 800 });
+  await button("Add link").click();
+  await dialog.waitFor({ state: "hidden" });
+  await live.getByRole("link").waitFor();
+  await button("Direct Pix transfer").click();
+  await dialog.getByLabel("Pix key").fill("test-key");
+  await dialog.getByLabel("Recipient").fill("Example Studio");
+  await dialog.getByLabel("Institution").fill("Test bank");
   await button("Insert instructions").click();
   await dialog.waitFor({ state: "hidden" });
   await live.getByText(/Favorecido: Example Studio/).waitFor();
@@ -270,34 +302,74 @@ try {
   assert.equal(await instructions.evaluate((el: HTMLTextAreaElement) => el.selectionStart), prefix.length);
   assert.equal(await instructions.inputValue(), prefix + pix);
   assert.equal(saves.at(-1)?.instructions, prefix + pix);
-  await button("Add instructions").click();
-  assert(!(await dialog.getByLabel("Pix link", { exact: true }).isChecked()));
-  await dialog.getByLabel("Time report link").check();
+  await button("Time report link").click();
   await dialog.getByLabel("Time report URL").fill("https://example.test/portal#private");
-  await button("Append to instructions").click();
+  await button("Add link").click();
   await dialog.getByRole("alert").waitFor();
   await dialog.getByLabel("Time report URL").fill("https://reports.example.test/hours");
-  await button("Append to instructions").click();
+  await button("Add link").click();
   await dialog.waitFor({ state: "hidden" });
   await live.getByRole("link").nth(1).waitFor();
   const copy = await instructions.inputValue();
-  assert(copy.startsWith(`${prefix}${pix}\n\n`));
-  assert(copy.endsWith("https://reports.example.test/hours"));
+  assert.equal(copy, prefix + pix);
+  assert.equal(await page.locator(".payment-preview .provider-icon img").count(), 2);
+  assert.equal(
+    await page
+      .locator(".payment-preview .payment-button")
+      .first()
+      .evaluate((el) => getComputedStyle(el).backgroundColor),
+    "rgb(236, 81, 154)"
+  );
+  const payments = live.locator(".paper-payment a");
+  await form.locator(".payment-preview").last().dragTo(live.locator(".paper-payment").nth(1));
+  await live.locator(".paper-payment").nth(1).getByText("https://reports.example.test/hours").waitFor();
+  assert.equal(await payments.last().textContent(), "https://pay.example.test/one");
+  await live.getByRole("button", { name: "Move Pagar com Pix up" }).click();
+  await live.locator(".paper-payment").nth(1).getByText("https://pay.example.test/one").waitFor();
+  await live.getByRole("button", { name: "Edit Ver relatório de horas" }).click();
+  const template = dialog.getByLabel("PDF description");
+  await template.fill("Relatório");
+  await button("Save link").click();
+  await dialog.getByRole("alert").waitFor();
+  await template.fill("Relatório de horas · {link}");
+  await button("Save link").click();
+  await dialog.waitFor({ state: "hidden" });
+  await live.getByText("Relatório de horas ·", { exact: false }).waitFor();
+  assert(
+    await live
+      .getByRole("button", { name: "Edit Ver relatório de horas" })
+      .evaluate((el) => el === document.activeElement),
+    "Closing the template returns focus to the edit button"
+  );
+  await live.getByRole("button", { name: "Move payment instructions up" }).click();
+  await live.locator(".paper-instructions-region + .paper-note-region").waitFor();
   const article = page.getByRole("article");
   await article.getByText("Instruções de pagamento").waitFor();
   assert.equal(await article.getByRole("link").count(), 2);
+  await page.emulateMedia({ media: "print" });
+  assert((await article.innerText()).includes("Office"));
+  assert(!(await article.innerText()).includes("Add a note"));
+  await page.emulateMedia({ media: null });
+  if (process.env.DELTA_SCRATCH_DIR)
+    await page.screenshot({ path: `${process.env.DELTA_SCRATCH_DIR}/invoice-methods.png` });
   if (process.env.DELTA_SCRATCH_DIR)
     await page.pdf({ path: `${process.env.DELTA_SCRATCH_DIR}/sample-payment.pdf`, preferCSSPageSize: true });
   await button("Work").click();
+  await button("Review entries").click();
   await page.getByRole("checkbox", { name: /^Include 2026/ }).uncheck();
+  await button("Done").click();
   await button("Payment").click();
   await button(/^I checked the links/).waitFor();
   await button("Work").click();
+  await button("Review entries").click();
   await page.getByRole("checkbox", { name: /^Include 2026/ }).check();
+  await button("Done").click();
   await button("Payment").click();
   assert.equal(await instructions.inputValue(), copy);
   await page.getByText("Draft saved", { exact: true }).waitFor();
   const payload = saves.at(-1)!;
+  assert.deepEqual(payload.order, ["work", "instructions", "note"]);
+  assert.equal(payload.paymentLinks?.[1]?.template, "Relatório de horas · {link}");
   assert.equal(payload.instructions, copy);
   assert.equal(payload.instructionLanguage, "pt");
   assert.deepEqual(
@@ -311,19 +383,59 @@ try {
   assert.equal(payload.description, "Work");
   assert.equal(current.invoices.length, 1);
   loseResponse = true;
-  await page.getByLabel("Note to client").fill("Last-minute edit");
+  await button("Add a note to the client").click();
+  const note = page.getByLabel("Note to client", { exact: true });
+  await note.pressSequentially("Last-minute edit", { delay: 20 });
+  assert.equal(await note.inputValue(), "Last-minute edit");
+  assert(await note.evaluate((el) => el === document.activeElement));
   await button("Retry save").click();
   await page.getByText("Draft saved", { exact: true }).waitFor();
   assert.equal(current.invoices.length, 1);
   page.once("dialog", (dialog) => dialog.dismiss());
   await button("Create invoice").click();
   assert.equal(current.invoices[0].number, undefined);
-  await page.getByLabel("Note to client").fill("Confirmed note");
+  await page.getByLabel("Note to client", { exact: true }).fill("Confirmed note");
+  await button("View PDF output").click();
+  await live.getByText("Confirmed note").waitFor();
+  assert.equal(await live.locator(".invoice-paper button, .invoice-paper textarea").count(), 0);
   page.once("dialog", (dialog) => dialog.accept());
   await button("Create invoice").click();
   await article.getByText("TEST-2026-12-001").waitFor();
   await article.getByText("Confirmed note").waitFor();
   assert.equal(current.invoices.length, 1);
+
+  const published = portalData(current, client, Date.parse("2026-12-23T12:00Z") / 1000, false);
+  const visitor = await browser.newPage({ viewport: { width: 360, height: 780 } });
+  visitor.setDefaultTimeout(5000);
+  await visitor.route("**/api/config", (route) => route.fulfill({ json: { clients: {} } }));
+  await visitor.route("**/api/portal", (route) => route.fulfill({ json: published }));
+  await visitor.goto(`${server.resolvedUrls!.local[0]}portal#synthetic`);
+  const actions = visitor.getByRole("group", { name: "Links for TEST-2026-12-001" });
+  await actions.getByRole("link", { name: "Pagar com Pix" }).waitFor();
+  assert.deepEqual(await actions.getByRole("link").allTextContents(), ["Pagar com Pix", "Ver relatório de horas"]);
+  assert.equal(
+    await actions.getByRole("link").first().getAttribute("href"),
+    published.invoices[0].paymentLinks![0].url
+  );
+  assert(await visitor.evaluate(() => document.body.scrollWidth <= innerWidth));
+  await visitor.getByRole("button", { name: "How to pay" }).click();
+  await visitor.getByRole("article").getByText("Confirmed note").waitFor();
+  assert.equal(await actions.getByRole("link").count(), 2);
+  assert.equal(await visitor.getByRole("article").getByRole("link").count(), 2);
+  await visitor.locator(".paper-instructions-region + .paper-note-region").waitFor();
+  await visitor.getByRole("article").getByText("Relatório de horas ·", { exact: false }).waitFor();
+  // A receipt may make the original fixed-amount payment link stale.
+  // Keep the reference button and preserve both URLs on the issued sheet.
+  const publishedBill = published.invoices[0];
+  publishedBill.balance -= 500;
+  publishedBill.receipts.push({ date: publishedBill.issued, amount: 500 });
+  await visitor.reload();
+  await visitor.getByText("Partial").waitFor();
+  assert.deepEqual(await actions.getByRole("link").allTextContents(), ["Ver relatório de horas"]);
+  await visitor.getByRole("button", { name: "How to pay" }).click();
+  await visitor.getByRole("article").getByText("Confirmed note").waitFor();
+  assert.equal(await visitor.getByRole("article").getByRole("link").count(), 2);
+  await visitor.close();
 
   const add = (date: string, minutes: number, memo: string, price = rate) => {
     const start = Date.parse(date) / 1000;
@@ -382,6 +494,7 @@ try {
   await button("This week").click();
   assert.equal(await from.inputValue(), "21/12/2026");
   assert.equal(await through.inputValue(), "23/12/2026");
+  await button("Review entries").click();
   const tasks = page.getByRole("region", { name: "Billable work" });
   assert.equal(await tasks.getByRole("textbox").count(), 0);
   assert.deepEqual(await tasks.locator(".task-info strong").allTextContents(), [
@@ -395,10 +508,15 @@ try {
   const group = tasks.getByRole("checkbox", { name: /Implementation/ });
   const firstSession = tasks.getByRole("checkbox", { name: /Include session/ }).first();
   await firstSession.uncheck();
+  await tasks.locator("input:indeterminate").waitFor();
   assert(await group.evaluate((el) => (el as HTMLInputElement).indeterminate));
   await tasks.locator(".invoice-task").first().getByText("$90.00", { exact: true }).waitFor();
   await group.check();
-  assert(await firstSession.isChecked());
+  await tasks
+    .getByRole("checkbox", { name: /Include session/, checked: true })
+    .nth(1)
+    .waitFor();
+  await button("Done").click();
   await page.getByText("4 selected · 02:25:00").waitFor();
   await live.locator(".invoice-total").getByText("$175.00", { exact: true }).waitFor();
   for (const [width, height] of [
@@ -410,12 +528,45 @@ try {
     await page.setViewportSize({ width, height });
     const paper = (await article.boundingBox())!;
     assert(paper.y >= 0 && paper.y + paper.height <= height, `A4 page should fit ${width}×${height}`);
-    assert(Math.abs(paper.height - (paper.width * 297) / 210) < 1);
+    assert(Math.abs(paper.height - (paper.width * 297) / 210) < 1, JSON.stringify(paper));
     assert(await live.evaluate((el) => el.scrollHeight <= el.clientHeight + 1));
     assert(await header.evaluate((el) => el.scrollWidth <= el.clientWidth));
   }
   await page.setViewportSize({ width: 1560, height: 940 });
   await screenshot("invoice-tasks");
+  const display = page.getByRole("combobox", { name: "Display time" });
+  await display.click();
+  await page.getByRole("option", { name: /Detailed/ }).click();
+  const lines = live.locator("tbody tr");
+  await lines.nth(3).waitFor();
+  assert.equal(await lines.count(), 4);
+  assert(!/Implementation|Review|Planning/.test(await article.innerText()));
+  await page.getByRole("checkbox", { name: "User", exact: true }).check();
+  await button("Review entries").click();
+  const entryDetails = tasks.locator(".entry-public").first();
+  await entryDetails.locator("summary").click();
+  await entryDetails.getByLabel("Entry description").pressSequentially("Public review", { delay: 20 });
+  await entryDetails.getByLabel("Tags").fill("Release");
+  await button("Done").click();
+  await live.getByText(/Public review/).waitFor();
+  assert(!(await article.innerText()).includes("Release"));
+  await page.getByRole("checkbox", { name: "Tags", exact: true }).check();
+  await live.getByText(/Public review · Release/).waitFor();
+  await screenshot("invoice-detailed");
+  await page.locator(".field-pill").last().dragTo(page.locator(".field-pill").first());
+  await page.locator(".field-pill").first().getByText("User").waitFor();
+  assert.match(await lines.first().innerText(), /^Example · Website redesign/);
+  await display.click();
+  await page.getByRole("option", { name: /Grouped/ }).click();
+  await page.getByRole("combobox", { name: "Then by" }).click();
+  await page.getByRole("option", { name: "Date", exact: true }).click();
+  await lines.nth(1).waitFor();
+  assert.equal(await lines.count(), 2);
+  await live.locator(".invoice-total").getByText("$175.00", { exact: true }).waitFor();
+  await display.click();
+  await page.getByRole("option", { name: /Single item/ }).click();
+  await lines.nth(1).waitFor({ state: "hidden" });
+  await screenshot("invoice-single");
   await button("Last week").hover();
   assert.notEqual(await button("Last week").evaluate((el) => getComputedStyle(el).transitionDuration), "0s");
   await page.emulateMedia({ reducedMotion: "reduce" });
@@ -436,12 +587,16 @@ try {
   await button("Payment").click();
   await button("Work").click();
   assert.equal(await description.locator("[data-field=time]").count(), 1);
+  await button("Review entries").click();
   await group.uncheck();
-  assert.equal(await output.textContent(), "Services: 00:55:00");
+  await button("Done").click();
+  await waitForDescription("Services: 00:55:00");
   await article.getByText("Services: 00:55:00").waitFor();
   assert(!/Implementation|Review|Planning/.test(await article.innerText()));
   await button("Work").click();
+  await button("Review entries").click();
   await group.check();
+  await button("Done").click();
   await button("Payment").click();
   await chips.getByRole("button", { name: "Payment", pressed: true }).waitFor();
   await page.waitForFunction(() => {
@@ -529,12 +684,16 @@ try {
   await button("Set payment").click();
   await page.getByRole("heading", { name: "Edit draft" }).waitFor();
   await button("Work").click();
+  await button("Review entries").click();
   await button("Clear selection").click();
+  await button("Done").click();
   await page.getByText(/Draft not saved/).waitFor();
   page.once("dialog", (dialog) => dialog.dismiss());
   await button("Clients").click();
   await page.getByRole("heading", { name: "Edit draft" }).waitFor();
+  await button("Review entries").click();
   await button("Select all").click();
+  await button("Done").click();
   await page.getByText("Draft saved", { exact: true }).waitFor();
   assert.deepEqual(errors, []);
   console.log(

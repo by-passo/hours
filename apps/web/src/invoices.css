@@ -529,7 +529,8 @@
   }
   .invoice-editor .invoice-live .invoice-paper {
     padding: calc(100cqi * 16 / 210);
-    font-size: 1.9cqi;
+    padding-bottom: max(12cqi, 62px);
+    font-size: clamp(1.9cqi, 8px, 2.22cqi);
   }
   .invoice-inputs:focus-visible,
   .invoice-live:focus-visible {
@@ -717,13 +718,11 @@
   padding: 10px 15px;
   border-radius: 10px;
 }
-.invoice-fields,
-.invoice-parties {
+.invoice-fields {
   display: grid;
   grid-template-columns: minmax(0, 1.4fr) repeat(2, minmax(0, 1fr));
   gap: 12px;
 }
-.invoice-parties,
 .invoice-service-dates {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
@@ -733,8 +732,7 @@
   font-weight: 600;
   min-width: 0;
 }
-.invoice-form > label,
-.invoice-parties {
+.invoice-form > label {
   margin-top: 15px;
 }
 .invoice-form > small {
@@ -771,30 +769,8 @@
 .instruction-dialog {
   --dialog-width: 505px;
 }
-.instruction-dialog h2 + small {
-  margin-top: -7px;
-}
-.instruction-section {
-  border-top: 1px solid var(--line);
-  padding-top: 12px;
-}
-.instruction-section > label {
-  justify-content: start;
-  color: var(--ink);
-  gap: 8px;
-  font-weight: 600;
-  cursor: pointer;
-}
-.instruction-section fieldset:not([hidden]) {
-  display: grid;
-  gap: 10px;
-  margin: 10px 0 0;
-  padding: 0;
-  min-width: 0;
-  border: 0;
-}
-.instruction-section .row label {
-  flex: 1 1 152px;
+.instruction-dialog .row > label {
+  flex: 1 1 140px;
 }
 .invoice-form :is(input:read-only:not([type="checkbox"]), .select-trigger:disabled) {
   background: var(--panel-alt);
@@ -816,7 +792,8 @@
   :is(.invoice-editor, .invoice-detail) .invoice-document {
     max-width: 720px;
   }
-  :is(.invoice-editor, .invoice-detail) .invoice-paper {
+  .invoice-editor .invoice-paper:where([data-editable]),
+  .invoice-detail .invoice-paper {
     color-scheme: inherit;
     --ink: inherit;
     --muted: inherit;
@@ -939,8 +916,7 @@
   .invoice-detail .card {
     padding: 12px;
   }
-  .invoice-fields,
-  .invoice-parties {
+  .invoice-fields {
     grid-template-columns: minmax(0, 1fr);
   }
   .invoice-summary {
@@ -978,4 +954,304 @@
   .invoice-months button[aria-pressed="true"] {
     outline: 2px solid Highlight;
   }
+}
+
+.invoice-setup,
+.setup-address-actions,
+.payment-preview,
+.add-instructions,
+.field-pills,
+.field-pill,
+.invoice-form .field-pill label,
+.invoice-date-hint,
+.payment-copy > .row label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.invoice-setup {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+  padding: 16px 18px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+.invoice-setup h2 {
+  font-size: 16px;
+  margin-bottom: 5px;
+}
+.setup-address-actions,
+.add-instructions,
+.field-pills {
+  flex-wrap: wrap;
+}
+.setup-address-actions button,
+.add-instructions button,
+.invoice-form .invoice-display .invoice-work-title button {
+  border: 1px solid var(--control-edge);
+  border-radius: 8px;
+  padding: 7px 10px;
+  font-size: 12px;
+  min-height: 32px;
+}
+.address-dialog {
+  --dialog-width: 570px;
+}
+.address-dialog .client-editor {
+  padding: 0;
+  margin-top: 12px;
+}
+.invoice-display,
+.invoice-options,
+.brand-option,
+.payment-previews,
+.invoice-date-choice {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.invoice-display {
+  margin: 18px 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.invoice-display .invoice-work-title {
+  margin: 0;
+}
+.invoice-options {
+  font-size: 12px;
+  gap: 6px;
+}
+.invoice-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  align-items: start;
+}
+.invoice-editor .invoice-form .ui-select .select-trigger {
+  justify-content: space-between;
+}
+.field-pills {
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+}
+.field-pill {
+  gap: 1px;
+  padding: 2px 4px 2px 10px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  cursor: grab;
+}
+.invoice-form .field-pill label {
+  cursor: pointer;
+  min-height: 26px;
+  font-weight: 500;
+}
+.invoice-editor .field-pill button,
+.invoice-editor .payment-preview button {
+  padding: 4px;
+  min-width: 26px;
+  min-height: 26px;
+  border: 0;
+  color: var(--muted);
+}
+.invoice-editor .field-pill button {
+  cursor: grab;
+  border-radius: 50%;
+}
+.entry-dialog {
+  --dialog-width: 670px;
+}
+.entry-dialog .invoice-tasks {
+  container: invoices / inline-size;
+  padding-bottom: 16px;
+}
+.entry-dialog .invoice-work-title {
+  margin-block: 10px;
+}
+.entry-public {
+  grid-column: 1/-1;
+  padding: 0 0 8px 28px;
+}
+.entry-public summary {
+  font-size: 12px;
+  color: var(--accent);
+  cursor: pointer;
+  width: fit-content;
+}
+.entry-public[open] {
+  display: grid;
+  gap: 6px;
+}
+.entry-public .invoice-pair {
+  margin-block: 8px;
+}
+.invoice-task .task-session .entry-public {
+  padding-left: 0;
+  text-align: left;
+  text-decoration: none;
+}
+.invoice-terms {
+  margin-bottom: 10px;
+}
+.invoice-date-choice {
+  gap: 5px;
+}
+.invoice-date-hint {
+  gap: 4px;
+}
+.invoice-editor .invoice-date-hint .date-trigger {
+  flex: none;
+  padding: 0;
+  min-height: 24px;
+  width: 24px;
+}
+.invoice-date-hint .date-trigger span:not(.ph) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.invoice-date-hint small {
+  display: grid;
+  overflow: hidden;
+  line-height: 1.3;
+}
+.invoice-date-hint small > * {
+  grid-area: 1/1;
+}
+.invoice-date-hint small > span {
+  opacity: 0;
+}
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  .invoice-date-hint small > span {
+    animation: date-leave 150ms ease-in both;
+  }
+  .invoice-date-hint small > time {
+    animation: date-arrive 210ms ease-out both;
+  }
+  @keyframes date-leave {
+    from {
+      opacity: 1;
+      translate: 0 0;
+    }
+    to {
+      opacity: 0;
+      translate: 0 -75%;
+    }
+  }
+  @keyframes date-arrive {
+    from {
+      opacity: 0;
+      translate: 0 75%;
+    }
+    to {
+      opacity: 1;
+      translate: 0 0;
+    }
+  }
+}
+.payment-copy {
+  padding-top: 17px;
+  border-top: 1px solid var(--line);
+  gap: 10px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.payment-copy > .row label {
+  flex: 0 1 auto;
+  gap: 4px;
+}
+.payment-copy > .row .ui-tabs button {
+  padding: 5px 7px;
+  font-size: 12px;
+}
+.brand-option,
+.payment-previews {
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  gap: 8px;
+}
+.brand-option label.row {
+  justify-content: start;
+}
+.brand-option .payment-button {
+  justify-self: start;
+}
+.brand-option small:empty {
+  display: none;
+}
+.payment-preview {
+  min-width: 0;
+  gap: 4px;
+}
+.payment-preview > .payment-button {
+  margin-right: auto;
+}
+.payment-preview > button {
+  flex: none;
+}
+.payment-preview[draggable],
+.payment-copy [draggable],
+.description-output[draggable] {
+  cursor: grab;
+}
+.payment-preview > .ph {
+  color: var(--muted);
+}
+.invoice-editor .preview-dock {
+  position: sticky;
+  align-self: center;
+  bottom: 0;
+  z-index: 1;
+  flex: none;
+  margin-top: -48px;
+  padding: 4px;
+  border-radius: 14px;
+  background: var(--card);
+  box-shadow: 0 4px 18px light-dark(#341f0526, #0008);
+  border: 1px solid var(--line);
+}
+.invoice-editor .preview-dock .ui-tabs {
+  flex-wrap: nowrap;
+  padding: 3px;
+}
+.invoice-editor .preview-dock .ui-tabs button {
+  height: 32px;
+  padding: 4px 10px;
+  display: grid;
+  place-items: center;
+}
+@container editor (width < 735px) {
+  .invoice-editor .preview-dock {
+    bottom: var(--dock-space);
+  }
+}
+@container invoices (width < 380px) {
+  .invoice-pair {
+    gap: 6px;
+  }
+  .invoice-editor .invoice-terms .select-trigger > span:first-child {
+    white-space: normal;
+  }
+  .invoice-editor .invoice-terms .select-trigger {
+    font-size: 12px;
+    padding-inline: 6px;
+    min-height: 46px;
+  }
+  .entry-public .invoice-pair {
+    grid-template-columns: 1fr;
+  }
+}
+.field-pill,
+.payment-preview,
+.description-output[draggable] {
+  user-select: none;
+  -webkit-user-drag: element;
 }

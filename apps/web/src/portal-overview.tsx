@@ -3,6 +3,7 @@ import type { PortalData, PublishedInvoice } from "../../../packages/billing/por
 import { duration } from "../../../packages/tracking/index.ts";
 import { money } from "../../../packages/ui/money.ts";
 import { InvoiceDocument, instructionText } from "../../../packages/ui/invoice-document.tsx";
+import { PaymentButton } from "../../../packages/ui/payment-button.tsx";
 import { ArrowLeft, Check, Icon, X } from "../../../packages/ui/icon.tsx";
 import { ProjectChip, SegmentedTabs, StatusPill } from "../../../packages/ui/primitives.tsx";
 import { Select } from "../../../packages/ui/select.tsx";
@@ -13,6 +14,22 @@ const date = new Intl.DateTimeFormat("en", { timeZone: "UTC", month: "short", da
 const shortDate = (day: string) => date.format(new Date(day));
 const sections = ["Invoices", "Tasks", "Team"].map((label) => ({ label, value: label }));
 const byIssue = (a: PublishedInvoice, b: PublishedInvoice) => b.issued.localeCompare(a.issued);
+
+function portalButtons(invoice: PublishedInvoice) {
+  // An amount-specific destination may be stale after even one receipt.
+  // Preserve the issued paper, but retire the live payment actions.
+  const links = invoice.paymentLinks?.filter(
+    (link) => link.kind === "time" || link.kind === "invoices" || invoice.balance === invoice.total
+  );
+  if (!links?.length) return null;
+  return (
+    <div class="portal-payment-actions" role="group" aria-label={`Links for ${invoice.number}`}>
+      {links.map((link, index) => (
+        <PaymentButton key={index} link={link} pt={invoice.instructionLanguage === "pt"} />
+      ))}
+    </div>
+  );
+}
 
 // A project or period can narrow the list, never the balance on an invoice.
 export const PortalOverview = component$(({ data }: { data: PortalData }) => {
@@ -66,7 +83,10 @@ export const PortalOverview = component$(({ data }: { data: PortalData }) => {
               <b>{money(r.amount, opened.currency)}</b>
             </div>
           ))}
-          {opened.balance > 0 && <p class="portal-instructions">{instructionText(opened.instructions)}</p>}
+          {portalButtons(opened)}
+          {opened.balance > 0 && opened.instructions && (
+            <p class="portal-instructions">{instructionText(opened.instructions)}</p>
+          )}
         </section>
         <InvoiceDocument
           invoice={{
@@ -203,6 +223,7 @@ export const PortalOverview = component$(({ data }: { data: PortalData }) => {
                 <button class={i.balance ? "primary" : ""} onClick$={() => show(i.number)}>
                   {i.balance ? "How to pay" : "Details"}
                 </button>
+                {portalButtons(i)}
               </div>
             ))}
             {paid.length > 2 && (

@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "vite-plus/test";
+import { emailCode } from "./otp-email.ts";
 
 const config = readFileSync(new URL("../supabase/config.toml", import.meta.url), "utf8");
 const template = readFileSync(new URL("../supabase/templates/otp.html", import.meta.url), "utf8");
@@ -35,4 +36,13 @@ test("sign-in email has no links, remote assets or interactive widgets", () => {
     /<(?:a|button|form|iframe|img|input|link|script)\b|\b(?:href|src|on\w+)\s*=|url\s*\(|@import/i
   );
   expect(template).not.toMatch(/<table\b(?![^>]*role="presentation")/i);
+});
+
+test("the browser journey can read the delivered HTML when Mailpit has no plain-text code", () => {
+  const HTML = template.replace("{{ .Token }}", "042681");
+  expect(emailCode({ HTML, Text: "" })).toBe("042681");
+  expect(emailCode({ HTML, Text: "Your sign-in code" })).toBe("042681");
+  expect(emailCode({ Text: "Sign-in code 042681" })).toBe("042681");
+  expect(emailCode({ HTML: '<strong style="color: #123456">Missing</strong>' })).toBeUndefined();
+  expect(emailCode({ HTML: "<strong>1234567</strong>" })).toBeUndefined();
 });

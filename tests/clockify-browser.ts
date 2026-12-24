@@ -272,37 +272,48 @@ export async function checkClockify(page: Page, origin: string) {
       .getByRole("dialog", { name: "All weeks" })
       .getByRole("button", { name: new RegExp(`Jan ${Number(week)}\\D`) })
       .click();
-    await page.getByLabel("Public description").fill(`Consulting week ${week}`);
+    await page.getByLabel("Public description", { exact: true }).fill(`Consulting week ${week}`);
     await button("Payment").click();
-    await page.getByLabel(/Bill from/).fill("Business details");
-    await page.getByLabel(/Bill to/).fill("Client address");
+    if (week === "08") {
+      await button("Edit bill to").click();
+      const recipient = page.getByRole("dialog", { name: /Bill to/ });
+      await recipient.getByLabel("Street address").fill("Client address");
+      await button("Save address").click();
+      await recipient.waitFor({ state: "hidden" });
+    }
+    await button("Edit bill to").getByText("Client address").waitFor();
     const instructions = page.getByLabel("Payment instructions", { exact: true });
     assert.equal(await instructions.inputValue(), "");
-    await button("Add instructions").click();
-    const helper = page.getByRole("dialog", { name: "Add instructions" });
-    await helper.getByLabel("Payment link", { exact: true }).check();
+    await button("Payment link").click();
+    const helper = page.locator(".instruction-dialog");
     const paymentUrl = `https://pay.example.test/${week}`;
     await helper.getByLabel("Payment URL").fill(paymentUrl);
+    await helper.getByLabel("Provider name").fill("Studio Pay");
     await helper.getByLabel("Accepted methods").fill("Card or ACH");
-    await helper.getByLabel("Pix link", { exact: true }).check();
+    await button("Add link").click();
+    await helper.waitFor({ state: "hidden" });
+    await button("Pix link").click();
     await helper.getByLabel("Pix URL").fill(`https://pay.example.test/pix/${week}`);
     await helper.getByLabel("BRL per USD").fill("5.10");
     await helper.getByLabel("Rate date").fill("1/8/2024");
+    await button("Add link").click();
+    await helper.waitFor({ state: "hidden" });
     if (week === "08") {
-      await helper.getByLabel("Outstanding invoices link").check();
+      await button("Outstanding invoices link").click();
       await helper.getByLabel("Invoice summary URL").fill("https://reports.example.test/open");
     } else {
-      await helper.getByLabel("Time report link").check();
+      await button("Time report link").click();
       await helper.getByLabel("Time report URL").fill("https://reports.example.test/time");
     }
     if (process.env.DELTA_SCRATCH_DIR && week === "08")
       await page.screenshot({ path: `${process.env.DELTA_SCRATCH_DIR}/payment-instructions.png` });
-    await button("Insert instructions").click();
+    await button("Add link").click();
     await helper.waitFor({ state: "hidden" });
     // The dialog closes before Qwik renders the new instructions in the editor and preview.
     const preview = page.getByRole("article", { name: "Invoice preview" });
     await preview.getByRole("link", { name: paymentUrl, exact: true }).waitFor();
-    const copy = await instructions.inputValue();
+    await preview.getByRole("link").nth(2).waitFor();
+    const copy = await preview.locator(".paper-instructions-region").innerText();
     assert(copy.includes("5.10") && copy.includes("Card or ACH"));
     assert(copy.includes("Jan 8, 2024"), "A typed US quote date must reach the invoice as January 8");
     assert.equal(copy.includes("outstanding invoices"), week === "08");
@@ -315,8 +326,10 @@ export async function checkClockify(page: Page, origin: string) {
       await button("Review draft").click();
       await button("Edit draft").click();
       await button("Payment").click();
-      assert.equal(await instructions.inputValue(), copy);
-      await page.getByLabel("Note to client").fill("Reviewed handoff");
+      assert.equal(await preview.locator(".paper-instructions-region").innerText(), copy);
+      await button("Add a note to the client").click();
+      await page.getByLabel("Note to client", { exact: true }).fill("Reviewed handoff");
+      await button("Done").click();
       await preview.getByText("Reviewed handoff").waitFor();
     }
     page.once("dialog", (dialog) => dialog.accept());

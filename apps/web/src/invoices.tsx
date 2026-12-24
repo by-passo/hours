@@ -12,7 +12,7 @@ import { allInvoices, availableWork, workByClient } from "./invoice-overview.ts"
 import { HeldHours } from "./clockify-review.tsx";
 import { BillingSetup, type Member } from "./settings.tsx";
 import { ArrowLeft, CaretRight, Icon, Pencil, Trash } from "../../../packages/ui/icon.tsx";
-import { InvoiceDocument } from "../../../packages/ui/invoice-document.tsx";
+import { InvoiceDocument, type InvoiceDocumentModel } from "../../../packages/ui/invoice-document.tsx";
 import { draftAction, nextNumber } from "../../../packages/billing/index.ts";
 import { reviewable } from "../../../packages/import/archive.ts";
 import { EmptyState, SectionHeading } from "../../../packages/ui/primitives.tsx";
@@ -20,7 +20,7 @@ import type { PerspectiveProps } from "./perspective-header.tsx";
 import { chooseClient } from "./perspective.ts";
 import "./invoices.css";
 
-function documentCard(i: Invoice, send: Send, today: string, paymentOpen = false) {
+function documentCard(i: Invoice, model: InvoiceDocumentModel, send: Send, today: string, paymentOpen = false) {
   return (
     <section key={i.id} class="card stack">
       <div class="row">
@@ -45,10 +45,13 @@ function documentCard(i: Invoice, send: Send, today: string, paymentOpen = false
               Service period · {i.from} – {i.through}
             </p>
           )}
-          {i.lines.map((l) => (
-            <div key={JSON.stringify([l.description, l.price])} class="row">
-              <span>{l.description ?? i.description}</span>
-              {duration(l.seconds)} × {money(l.price, i.currency)}/h<strong>{money(l.amount, i.currency)}</strong>
+          {model.summary && <p>{model.summary}</p>}
+          {model.lines.map((line, index) => (
+            <div key={index} class="row">
+              <span>{line.description}</span>
+              {duration(line.seconds)} ·{" "}
+              {(line.prices ?? [line.price]).map((price) => money(price, i.currency)).join(" / ")}/h
+              <strong>{money(line.amount, i.currency)}</strong>
             </div>
           ))}
           <div class="row">
@@ -61,7 +64,7 @@ function documentCard(i: Invoice, send: Send, today: string, paymentOpen = false
             </div>
           ))}
           {i.note && <p class="invoice-note">{i.note}</p>}
-          {i.balance > 0 && <p class="invoice-note">{i.instructions}</p>}
+          {i.balance > 0 && i.instructions && <p class="invoice-note">{i.instructions}</p>}
         </div>
       </details>
       {i.number && i.balance > 0 && (
@@ -118,6 +121,7 @@ type InvoiceProps = PerspectiveProps & {
   w: Member;
   send: Send;
   saveDraft$: SaveDraft;
+  icon$: (host: string) => Promise<string | undefined>;
   guard: InvoiceGuard;
   openImport$: () => void;
   initialInvoiceId?: string;
@@ -181,7 +185,7 @@ const InvoiceView = component$((props: ViewProps) => {
     );
   if (route.view === "detail" && current) {
     const model = sheet(w, current);
-    const next = nextNumber(w, today);
+    const next = nextNumber(w, current.issueDate ?? today);
     const correction = draftAction(current, model.address, today);
     return (
       <div class="invoice-detail stack" key={`detail-${current.id}`}>
@@ -251,7 +255,7 @@ const InvoiceView = component$((props: ViewProps) => {
         ) : (
           <>
             <SectionHeading level={1} title="Invoice" subtitle={model.recipient} />
-            {documentCard(current, send, today, route.payment)}
+            {documentCard(current, model, send, today, route.payment)}
           </>
         )}
         <InvoiceDocument invoice={model} />
@@ -280,6 +284,7 @@ const InvoiceView = component$((props: ViewProps) => {
         payment={route.payment}
         send={send}
         saveDraft$={props.saveDraft$}
+        icon$={props.icon$}
         guard={props.guard}
         close$={back}
         created$={(id) => {

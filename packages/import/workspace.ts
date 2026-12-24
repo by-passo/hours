@@ -10,8 +10,10 @@ import {
   type Workspace,
   type WorkspaceFile
 } from "../contracts/index.ts";
+import { formatBillingAddress } from "../contracts/address.ts";
 import { lineAmount } from "../billing/index.ts";
-import { containsPortalLink } from "../billing/instructions.ts";
+import { checkDisplay } from "../billing/presentation.ts";
+import { containsPortalLink, hasPaymentInstructions } from "../billing/instructions.ts";
 import { checkedZone } from "../tracking/index.ts";
 import { reviewable } from "./archive.ts";
 
@@ -31,6 +33,7 @@ export function restoreTarget(w: Workspace): RestoreInput["target"] {
 export function canRestore(w: Workspace) {
   return (
     !w.issuer.name &&
+    !w.billingProfile &&
     !w.clients.length &&
     !w.projects.length &&
     !w.entries.length &&
@@ -51,9 +54,11 @@ type Reservations = Map<string, { price: number; seconds: number }>;
 function checkLines(invoice: Invoice, reserved: Reservations) {
   const error = "Invoice lines don’t match the reserved time and rates.";
   requireValid(reserved.size > 0 && reserved.size <= 500, error);
+  checkDisplay(invoice.display, reserved);
   // Early invoices grouped solely by rate and kept the association only
   // on the time entry. Verify those totals without rewriting the document.
   const legacy = invoice.lines.every((line) => !line.entryIds && !line.description);
+  requireValid(!legacy || !invoice.display, error);
   const groups = new Set<string>();
   let total = 0;
   for (const line of invoice.lines) {
@@ -98,7 +103,8 @@ function checkInvoices(w: Workspace, reservations: Map<string, Reservations>) {
           invoice.recipient &&
           invoice.address &&
           invoice.description &&
-          invoice.instructions &&
+          hasPaymentInstructions(invoice) &&
+          !invoice.issueDate &&
           !invoice.descriptionParts &&
           !invoice.checkLinks &&
           invoice.lines.every((line) => line.description !== ""),
@@ -177,6 +183,13 @@ function checkHistory(history: ClockifyHistory, tracked: Set<string>, now: numbe
 function checkWorkspace(w: Workspace, now: number) {
   requireValid(!isNewWorkspace(w), "This file contains no workspace to restore.");
   checkedZone(w.issuer.zone);
+  if (w.billingProfile) {
+    const { address, billingAddress, country, revision } = w.billingProfile;
+    requireValid(
+      revision && address && (!billingAddress || formatBillingAddress(billingAddress, country) === address),
+      "Check the workspace billing address in this file."
+    );
+  }
   const clients = byId(w.clients);
   const projects = byId(w.projects);
   const rates = new Map<string, { project: string; price: number }>();
