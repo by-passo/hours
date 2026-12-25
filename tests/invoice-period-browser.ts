@@ -158,15 +158,17 @@ try {
   assert((await form.boundingBox())!.width >= 380, "The form must stay usable");
   const resized = await dragDivider(55);
   assert(resized > previewBox.width + 20);
+  const waitForPreviewShare = (ratio: number) =>
+    page.waitForFunction((share) => {
+      const editor = document.querySelector(".invoice-editor")!;
+      const preview = document.querySelector(".invoice-live")!;
+      return Math.abs(preview.clientWidth - share * editor.clientWidth) < 1;
+    }, ratio);
   const ratio = resized / (resized + (await header.boundingBox())!.width);
   await page.setViewportSize({ width: 850, height: 800 });
   assert(await divider.isHidden());
   await page.setViewportSize({ width: 1440, height: 800 });
-  await page.waitForFunction((share) => {
-    const editor = document.querySelector(".invoice-editor")!;
-    const preview = document.querySelector(".invoice-live")!;
-    return Math.abs(preview.clientWidth - share * editor.clientWidth) < 1;
-  }, ratio);
+  await waitForPreviewShare(ratio);
   await page.setViewportSize({ width: 1100, height: 800 });
   await page.evaluate(() => sessionStorage.clear());
   current.accountId = "another-owner";
@@ -526,6 +528,9 @@ try {
     [1100, 800]
   ]) {
     await page.setViewportSize({ width, height });
+    // At these sizes the default split is 42%. ResizeObserver can still
+    // be applying the previous viewport's form width when Playwright returns.
+    await waitForPreviewShare(0.42);
     const paper = (await article.boundingBox())!;
     assert(paper.y >= 0 && paper.y + paper.height <= height, `A4 page should fit ${width}×${height}`);
     assert(Math.abs(paper.height - (paper.width * 297) / 210) < 1, JSON.stringify(paper));

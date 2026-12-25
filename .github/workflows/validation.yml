@@ -59,6 +59,13 @@ jobs:
       - uses: ./.github/actions/setup-workspace
       - name: Install Chromium and system dependencies
         run: pnpm exec playwright install --with-deps chromium
+      # Auth can cache the built-in templates if it starts before Kong serves
+      # the HTML on a cold boot (supabase/cli#4668). Only restart on this fresh runner.
+      - name: Load email templates on the disposable CI stack
+        run: |
+          pnpm supabase:start
+          docker restart supabase_auth_passo-hours
+          timeout 60 bash -c 'until [ "$(docker inspect -f "{{.State.Health.Status}}" supabase_auth_passo-hours)" = healthy ]; do sleep 1; done'
       - name: Cross-app browser journey
         run: pnpm test:browser
       - name: Check additional browser journeys

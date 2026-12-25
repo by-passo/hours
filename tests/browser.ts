@@ -13,13 +13,18 @@ import { checkWorkspaceRestore } from "./workspace-restore-browser.ts";
 // Exercise the hosted sign-in path with a disposable account, not the shared dev workspace.
 const { env: local } = await startSupabase({ requireAuth: true });
 const email = `hours-${crypto.randomUUID()}@example.test`;
+const seenEmails = new Set<string>();
 async function readCode(recipient: string) {
   const query = new URLSearchParams({ query: `to:${recipient}` });
   const response = await fetch(`${local.VITE_MAILPIT_URL}/api/v1/search?${query}`);
   const [message] = (await response.json()).messages;
   assert.ok(message, "Missing Passo Hours email in Mailpit");
+  assert(!seenEmails.has(message.ID), "Expected a new sign-in email");
+  seenEmails.add(message.ID);
   const mail = await fetch(`${local.VITE_MAILPIT_URL}/api/v1/message/${message.ID}`);
   const body = await mail.json();
+  assert.equal(body.Subject, "Your Passo Hours verification code");
+  assert(body.HTML?.includes("Passo Hours") && !body.HTML.includes("/auth/v1/verify"));
   const code = emailCode(body);
   assert.ok(
     code,
@@ -590,6 +595,17 @@ try {
   );
   await checkClockify(page, origin);
   await checkWorkspaceRestore(page, origin, readCode);
+  // The existing user's email comes from the magic_link template, not confirmation.
+  await button("Sign out").click();
+  await page.getByLabel("Email", { exact: true }).fill(email);
+  await button("Continue with email").click();
+  await otp.waitFor();
+  await otp.fill(await readCode(email));
+  await button("Verify").click();
+  await button("Settings").click();
+  await button("Profile").click();
+  await page.getByText(email, { exact: true }).waitFor();
+  console.log("Passed: returning sign-in with a fresh Passo Hours code");
   assert.deepEqual(clientErrors, []);
 } catch (error) {
   for (const p of [page, popup]) console.error((await p.locator("body").innerText()).slice(0, 400));
