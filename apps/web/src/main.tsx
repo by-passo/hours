@@ -1,5 +1,6 @@
 import { component$, noSerialize, render, useConstant, useSignal, useTask$, useVisibleTask$ } from "@qwik.dev/core";
 import { createClient } from "@supabase/supabase-js";
+import { authCallbackPath } from "../../../packages/contracts/auth.ts";
 import { find, isNewWorkspace, type InvoiceDraft } from "../../../packages/contracts/index.ts";
 import { extensionPath } from "../../../packages/contracts/extension.ts";
 import { field, formHandler, logo, tick } from "../../../packages/ui/common.tsx";
@@ -33,20 +34,22 @@ import {
 } from "./perspective.ts";
 
 const portal = location.pathname === "/portal";
-const connecting = location.pathname === extensionPath;
-if (connecting) prepareApproval();
+const googleCallback = location.pathname === authCallbackPath;
+if (location.pathname === extensionPath) prepareApproval();
 const localOwner = import.meta.env.DEV && import.meta.env.VITE_LOCAL_AUTH !== "1";
 const auth =
   portal || localOwner
     ? null
-    : createClient(import.meta.env.VITE_SUPABASE_URL, import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY).auth;
+    : createClient(import.meta.env.VITE_SUPABASE_URL, import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY, {
+        auth: { flowType: "pkce", detectSessionInUrl: googleCallback }
+      }).auth;
 const token = async () => (await auth?.getSession())?.data.session?.access_token ?? "";
 const inbox = import.meta.env.DEV ? import.meta.env.VITE_MAILPIT_URL : undefined;
 const root = document.getElementById("app")!;
 const Login = component$(() => {
   const email = useSignal("");
   const code = useSignal<HTMLInputElement>();
-  const message = useSignal("");
+  const message = useSignal(googleCallback ? "Google sign-in didn’t finish. Try again or continue with email." : "");
   const mode = useSignal<Theme>((sessionStorage.appearance as Theme) || "system");
   useVisibleTask$(
     ({ track }) => {
@@ -77,9 +80,12 @@ const Login = component$(() => {
             !email.value && (
               <button
                 onClick$={async () => {
+                  // Keep MCP consent parameters and the extension challenge out of the OAuth redirect.
+                  sessionStorage.googleReturn =
+                    location.pathname + (location.pathname === "/authorize" ? location.search : "");
                   const { error } = await auth!.signInWithOAuth({
                     provider: "google",
-                    options: { redirectTo: location.href }
+                    options: { redirectTo: location.origin + authCallbackPath }
                   });
                   if (error) message.value = error.message;
                 }}
@@ -93,7 +99,10 @@ const Login = component$(() => {
             onSubmit$={formHandler(async (f) => {
               if (!email.value) {
                 const address = field(f, "email");
-                const { error } = await auth!.signInWithOtp({ email: address });
+                const { error } = await auth!.signInWithOtp({
+                  email: address,
+                  options: { emailRedirectTo: location.origin }
+                });
                 if (error) message.value = error.message;
                 else {
                   message.value = "";
@@ -150,6 +159,7 @@ const Login = component$(() => {
 });
 
 const App = component$(({ initial, clients }: { initial: Member; clients: Record<string, string> }) => {
+  const connecting = location.pathname === extensionPath;
   const state = useSignal(initial);
   const invoiceGuard = useConstant(() => noSerialize<InvoiceGuard>({}))!;
   const perspective = useSignal<Perspective>(() => readPerspective(initial.accountId, initial));
@@ -480,6 +490,12 @@ async function boot() {
     return;
   }
   const session = await token();
+  if (googleCallback) {
+    // getSession waits for the SDK's code exchange. Remove callback errors as well as successful codes.
+    const path = sessionStorage.getItem("googleReturn") ?? "/";
+    sessionStorage.removeItem("googleReturn");
+    history.replaceState(null, "", /^\/(?![/\\])/.test(path) ? path : "/");
+  }
   if (!localOwner && !session) {
     await render(root, <Login />);
     return;

@@ -4,6 +4,7 @@ import { createServer } from "node:net";
 import { resolve } from "node:path";
 import { once } from "node:events";
 import { chromium } from "playwright";
+import { empty } from "../packages/contracts/index.ts";
 
 const target = process.argv[2];
 if (target !== "preview" && target !== "production") throw new Error("Choose preview or production.");
@@ -84,12 +85,61 @@ try {
 
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
   try {
-    const page = await browser.newPage();
+    const page = await browser.newPage({ viewport: { width: 375, height: 740 }, isMobile: true, hasTouch: true });
+    page.setDefaultTimeout(6000);
     await page.route("**/*", (route) =>
       new URL(route.request().url()).origin === origin ? route.continue() : route.abort()
     );
-    await page.goto(origin);
+    const consent = `${origin}/authorize?client_id=example&state=private`;
+    await page.goto(consent);
     await page.getByLabel("Email", { exact: true }).waitFor();
+    const google = page.getByRole("button", { name: "Continue with Google" });
+    await page.keyboard.press("Tab");
+    assert(await google.evaluate((el) => el.matches(":focus-visible") && getComputedStyle(el).outlineStyle !== "none"));
+    assert.equal(
+      await google.evaluate((el) => getComputedStyle(el).getPropertyValue("-webkit-tap-highlight-color")),
+      "rgba(0, 0, 0, 0)"
+    );
+
+    // Drive the bundled Supabase client, but never contact a live provider or API.
+    let callback = "error=access_denied&error_description=private";
+    await page.route("**/auth/v1/authorize?*", (route) =>
+      route.fulfill({ status: 302, headers: { location: `${origin}/auth/callback?${callback}` } })
+    );
+    const authorization = page.waitForRequest("**/auth/v1/authorize?*");
+    await google.tap();
+    const params = new URL((await authorization).url()).searchParams;
+    assert.equal(params.get("provider"), "google");
+    assert.equal(params.get("redirect_to"), `${origin}/auth/callback`);
+    assert.equal(params.get("code_challenge_method")?.toLowerCase(), "s256");
+    await page
+      .getByRole("status")
+      .getByText(/Google sign-in/)
+      .waitFor();
+    assert.equal(page.url(), consent);
+
+    callback = "code=synthetic";
+    let exchanged = false;
+    await page.route("**/auth/v1/token?grant_type=pkce", async (route) => {
+      const body = route.request().postDataJSON();
+      exchanged = body.auth_code === "synthetic" && !!body.code_verifier;
+      await route.fulfill({
+        json: {
+          access_token: "fixture",
+          refresh_token: "refresh",
+          expires_in: 3600,
+          token_type: "bearer",
+          user: { id: "owner" }
+        }
+      });
+    });
+    await page.route(`${origin}/api/member`, (route) =>
+      route.fulfill({ json: { ...empty(), accountId: "owner", grants: [], activity: [] } })
+    );
+    await google.tap();
+    await page.getByRole("heading", { name: "Set up your issuer" }).waitFor();
+    assert(exchanged);
+    assert.equal(page.url(), consent);
   } finally {
     await browser.close();
   }
