@@ -118,21 +118,37 @@ test("only protected branch pushes trigger releases, after all validation", () =
   expect(validation).toContain("pnpm test");
 });
 
+test("the disposable CI stack loads the email templates after its gateway starts", () => {
+  const workflow = read("validation");
+  const start = workflow.indexOf("pnpm supabase:start");
+  const restart = workflow.indexOf("docker restart supabase_auth_passo-hours");
+  expect(start).toBeGreaterThan(-1);
+  expect(restart).toBeGreaterThan(start);
+  expect(workflow.indexOf("pnpm test:browser")).toBeGreaterThan(restart);
+});
+
 test("release verifies target and exact artifact before migrations or deployment", () => {
   const release = read("release");
   const artifact = release.indexOf("node deploy/artifact.ts verify");
   const target = release.indexOf("node deploy/validate-release.ts");
+  const auth = release.indexOf("node deploy/configure-auth.ts");
   const migration = release.indexOf("supabase db push");
   const worker = release.indexOf("pnpm run deploy --env");
   expect(artifact).toBeGreaterThan(-1);
   expect(target).toBeGreaterThan(artifact);
-  expect(migration).toBeGreaterThan(target);
+  expect(auth).toBeGreaterThan(target);
+  expect(migration).toBeGreaterThan(auth);
   expect(worker).toBeGreaterThan(migration);
   expect(release).toContain("environment: ${{ inputs.target }}");
   expect(release).toContain("github.ref == 'refs/heads/main'");
   expect(release).toContain("github.ref == 'refs/heads/production'");
   expect(release).toContain("--prebuilt --bundle .ci-build/worker/worker.js");
   expect(release).not.toContain("secrets: inherit");
+  for (const key of ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"]) {
+    expect(release).toContain(`${key}: \${{ secrets.${key} }}`);
+    expect(read("validation")).not.toContain(key);
+    expect(read("ci")).not.toContain(key);
+  }
   for (const name of ["DATABASE_URL", "SUPABASE_ACCESS_TOKEN", "SUPABASE_DB_PASSWORD", "CLOUDFLARE_API_TOKEN"]) {
     expect(read("deploy-preview")).toContain(`${name}: \${{ secrets.${name} }}`);
     expect(read("deploy-production")).toContain(`${name}: \${{ secrets.${name} }}`);

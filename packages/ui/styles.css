@@ -3,6 +3,7 @@
 
 :root {
   color-scheme: light dark;
+  -webkit-tap-highlight-color: transparent;
   --bg: light-dark(#f8f6f2, #11100f);
   --card: light-dark(#fff, #1b1917);
   --ink: light-dark(#26190e, #faf7f1);
