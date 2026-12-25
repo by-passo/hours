@@ -488,8 +488,9 @@ try {
   assert.equal(await button("2 weeks ago").getAttribute("aria-pressed"), "true");
   await calendar.getByRole("grid").press("ArrowRight");
   await calendar.getByRole("grid").press("Enter");
+  // The date field updates before the editor renders the new shortcut state.
+  await page.getByRole("button", { name: "2 weeks ago", exact: true, pressed: false }).waitFor();
   assert.equal(await from.inputValue(), "08/12/2026");
-  assert.equal(await button("2 weeks ago").getAttribute("aria-pressed"), "false");
   await page.getByText("Draft saved", { exact: true }).waitFor();
   assert.equal(saves.at(-1)?.from, "2026-12-08");
   assert.equal(saves.at(-1)?.through, "2026-12-13");
