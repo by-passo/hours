@@ -243,6 +243,14 @@ function apply(w: Workspace, c: Command, now: number) {
       return confirmUnbilled(w, c.input);
     case "set_theme":
       return setTheme(w, c.input);
+    case "set_billing_address": {
+      const { revision, country, billingAddress } = c.input;
+      requireValid((w.billingProfile?.revision ?? 0) === revision, "The billing address changed. Reopen it to review.");
+      const address = billingAddress ? formatBillingAddress(billingAddress, country) : c.input.address;
+      requireValid(address && address.length <= 500, "Enter a billing address of up to 500 characters.");
+      w.billingProfile = { revision: revision + 1, address, country, billingAddress };
+      return { revision: revision + 1 };
+    }
     case "set_issuer": {
       const { name, zone, prefix } = c.input;
       if (zone !== w.issuer.zone) setupChanged(w);

@@ -145,6 +145,34 @@ export const InvoiceDescription = component$(({ parts, text, change$ }: Props) =
         },
         options
       );
+      // The preview is another drop target for the same public fields.
+      // Use the editor's insertion path so the preview and autosave agree.
+      const preview = panel.closest(".invoice-editor")?.querySelector(".invoice-live");
+      preview?.addEventListener(
+        "dragover",
+        (event) => {
+          if (!dragging || !(event.target instanceof Element)) return;
+          const work = event.target.closest<HTMLElement>("[data-document-block=work]");
+          if (!work) return;
+          event.preventDefault();
+          work.dataset.dropping = "true";
+        },
+        options
+      );
+      const clearPreview = () => preview?.querySelector("[data-document-block=work]")?.removeAttribute("data-dropping");
+      panel.addEventListener("dragend", clearPreview, options);
+      preview?.addEventListener(
+        "drop",
+        (event) => {
+          if (!dragging || !(event.target instanceof Element) || !event.target.closest("[data-document-block=work]"))
+            return;
+          event.preventDefault();
+          clearPreview();
+          const field = fields.find((key) => key === dragging?.dataset.field);
+          if (field) insert(el, el.contains(dragging) ? dragging : piece(field));
+        },
+        options
+      );
       el.addEventListener(
         "dragover",
         (event) => {
@@ -217,9 +245,9 @@ export const InvoiceDescription = component$(({ parts, text, change$ }: Props) =
             <Icon icon={Plus} size={12} /> {labels[field]}
           </button>
         ))}
-        <small id={`${id}-hint`}>Click or drag a field into the text.</small>
+        <small id={`${id}-hint`}>Click or drag a field into the text or invoice preview.</small>
       </div>
-      <div class="description-output">
+      <div class="description-output" draggable data-document-block="work">
         <small>Client sees</small>
         <p>{text || "Add a description."}</p>
       </div>

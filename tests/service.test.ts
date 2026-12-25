@@ -1388,3 +1388,117 @@ test("PKCE tool grants, invoice locks, retries and private portal balances", asy
   await member(owner, "revoke", grants.find((g: { kind: string }) => g.kind === "portal").id);
   expect((await call("/api/portal", shared, {})).status).toBe(401);
 });
+
+test("invoice layout, workspace address and provider links survive issue and restore without publishing private fields", async () => {
+  const owner = crypto.randomUUID();
+  const setup = await (
+    await member(owner, "start_workspace", {
+      name: "Workspace",
+      zone: "UTC",
+      client: "Client",
+      project: "Design",
+      currency: "USD",
+      price: 1800
+    })
+  ).json();
+  await member(owner, "set_issuer", { name: "Issuer", zone: "UTC" });
+  const profile = {
+    revision: 0,
+    address: "",
+    country: "Brazil",
+    billingAddress: { street: "Studio", unit: "", district: "", city: "Example", region: "", postalCode: "" }
+  };
+  const operation = crypto.randomUUID();
+  for (let i = 0; i < 2; i++) {
+    const saved = await (await member(owner, "set_billing_address", profile, operation)).json();
+    expect(saved.billingProfile).toMatchObject({ revision: 1, address: "Studio\nExample\nBrazil" });
+  }
+  expect((await member(owner, "set_billing_address", profile)).status).toBe(400);
+  expect((await (await member(crypto.randomUUID())).json()).billingProfile).toBeUndefined();
+  const client = setup.clients[0].id;
+  const project = setup.projects[0];
+  for (const start of [3600, 7200]) {
+    await member(owner, "add_entry", {
+      project: project.id,
+      rate: project.rates[0].id,
+      memo: "Private memo",
+      billable: true,
+      start,
+      end: start + 1
+    });
+  }
+  const token = await grant(owner, { kind: "portal", client });
+  const visible = async () => (await (await call("/api/portal", token, {})).json()).invoices;
+  const workspace = await (await member(owner)).json();
+  const ids = workspace.entries.map((entry: { id: string }) => entry.id) as string[];
+  const rows = ids.map((id) => ({ id, seconds: 1, label: "Design", tags: "Hidden annotation" }));
+  const display = {
+    mode: "detailed",
+    primary: "project",
+    fields: ["project", "task", "description", "tags", "date", "user"].map((field) => ({
+      field,
+      visible: field === "project"
+    })),
+    rows
+  };
+  const link = {
+    kind: "payment",
+    provider: "Example Pay",
+    template: "Pay online\n{link}",
+    url: "https://pay.example.test/one",
+    color: "#e79523"
+  };
+  const draft = {
+    client,
+    address: "Client office",
+    issuerDetails: workspace.billingProfile.address,
+    description: "Services",
+    entries: ids.map((id) => ({ id, revision: 1 })),
+    display,
+    issueDate: "2024-02-29",
+    due: "2024-03-10",
+    order: ["note", "work", "instructions"],
+    instructions: "",
+    paymentLinks: [link]
+  };
+  const save = (override: object) => member(owner, "save_invoice_draft", { ...draft, ...override });
+  for (const wrong of [[rows[0]], [rows[0], rows[0]], [rows[0], { ...rows[1], seconds: 2 }]]) {
+    expect((await save({ display: { ...display, rows: wrong } })).status).toBe(400);
+  }
+  for (const url of ["javascript:alert(1)", "https://user@example.test", "https://example.test/portal#private"]) {
+    expect((await save({ paymentLinks: [{ ...link, url }] })).status).toBe(400);
+  }
+  expect((await save({ order: ["work", "work", "instructions"] })).status).toBe(400);
+  const {
+    invoices: [pending]
+  } = await (await save({})).json();
+  expect(pending.total).toBe(1);
+  expect(await visible()).toEqual([]);
+  const issue = { id: pending.id, revision: 1, expectedNumber: "ISSUER-2024-02-001" };
+  const key = crypto.randomUUID();
+  const result = await (await member(owner, "issue_invoice", issue, key)).json();
+  expect(result.counters).toEqual({ "2024-02": 1 });
+  expect((await member(owner, "issue_invoice", issue, key)).status).toBe(200);
+  expect((await member(owner, "issue_invoice", issue)).status).toBe(400);
+  const [published] = await visible();
+  expect(published).toMatchObject({
+    issued: draft.issueDate,
+    due: draft.due,
+    total: 1,
+    balance: 1,
+    paymentLinks: [link],
+    order: draft.order,
+    lines: [
+      { description: "Design", seconds: 1, amount: 1 },
+      { description: "Design", seconds: 1, amount: 0 }
+    ]
+  });
+  expect(JSON.stringify(published)).not.toMatch(/Private memo|Hidden annotation|entryIds|display/);
+  for (const id of ids) expect(JSON.stringify(published)).not.toContain(id);
+  const file = readWorkspaceFile(exportWorkspace(result));
+  expect(file.workspace.billingProfile).toEqual(workspace.billingProfile);
+  const issued = file.workspace.invoices[0];
+  expect(issued.display?.rows[0]).toEqual({ id: ids[0], seconds: 1, label: "Design" });
+  issued.display!.rows[0].seconds++;
+  expect(() => readWorkspaceFile(JSON.stringify(file))).toThrow();
+});

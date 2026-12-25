@@ -1,5 +1,6 @@
 import { find, type Invoice, type Workspace } from "../contracts/index.ts";
 import { chartPeriods, commonSchedule, projectSchedule, type Schedule } from "./calendar.ts";
+import { documentLines } from "./presentation.ts";
 import { lineAmount } from "./index.ts";
 
 export const progressScope = "project_progress";
@@ -25,12 +26,18 @@ function publishedInvoice(i: Invoice) {
     balance: i.balance,
     instructions: i.instructions,
     instructionLanguage: i.instructionLanguage,
-    lines: i.lines.map(({ price, seconds, amount, description }) => ({
-      price,
-      seconds,
-      amount,
-      description: description ?? i.description
+    order: i.order,
+    summary: i.display && i.display.mode !== "single" ? i.description : undefined,
+    paymentLinks: i.paymentLinks?.map(({ kind, provider, url, color, icon, template }) => ({
+      kind,
+      provider,
+      url,
+      color,
+      icon,
+      template
     })),
+    instructionIndex: i.instructionIndex,
+    lines: documentLines(i),
     receipts: i.receipts.map(({ date, amount }) => ({ date, amount }))
   };
 }

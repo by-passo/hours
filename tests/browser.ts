@@ -7,6 +7,7 @@ import { createServer } from "vite-plus";
 import { startSupabase } from "../apps/dev-cli/src/runtime/supabase.ts";
 import { localWorkspace, localWorkspaceOrigins } from "../packages/contracts/local.ts";
 import { checkClockify } from "./clockify-browser.ts";
+import { emailCode } from "./otp-email.ts";
 import { checkWorkspaceRestore } from "./workspace-restore-browser.ts";
 
 // Exercise the hosted sign-in path with a disposable account, not the shared dev workspace.
@@ -18,8 +19,14 @@ async function readCode(recipient: string) {
   const [message] = (await response.json()).messages;
   assert.ok(message, "Missing Passo Hours email in Mailpit");
   const mail = await fetch(`${local.VITE_MAILPIT_URL}/api/v1/message/${message.ID}`);
-  const code = (await mail.json()).Text.match(/\b\d{6}\b/)?.[0];
-  assert.ok(code, "Expected a six-digit code in the local email template");
+  const body = await mail.json();
+  const code = emailCode(body);
+  assert.ok(
+    code,
+    body.HTML?.includes("Passo Hours")
+      ? "Expected a six-digit code in the delivered Passo Hours email"
+      : "Local Supabase did not deliver the configured Passo Hours template"
+  );
   return code;
 }
 
@@ -450,7 +457,7 @@ try {
   await page.getByLabel("Billing contact").fill("Private billing contact");
   await page.getByRole("combobox", { name: "When is payment due?" }).click();
   await page.getByRole("option", { name: "Custom…" }).click();
-  await page.getByLabel("Days from draft creation").fill("20");
+  await page.getByLabel("Days from issue date").fill("20");
   await button("Save changes").click();
   await card.getByText("Private billing contact").waitFor();
   await card.getByRole("button", { name: "Project", exact: true }).click();
@@ -485,9 +492,14 @@ try {
   assert.equal(await card.getByText("Monthly · 1st").count(), 0);
   await card.getByRole("button", { name: "Invoices" }).click();
   await page.getByRole("button", { name: "Filter by client: Example client · USD" }).waitFor();
+  await button("Bill from").click();
+  const billing = page.getByRole("dialog", { name: /Bill from/ });
+  await billing.getByLabel("Street address").fill("Business details");
+  await button("Save address").click();
+  await billing.waitFor({ state: "hidden" });
   await page.getByRole("button", { name: "New invoice" }).click();
   await button("This month").waitFor();
-  const description = page.getByLabel("Public description");
+  const description = page.getByLabel("Public description", { exact: true });
   await description.fill("Review · ");
   await description.press("Control+End");
   await button("Insert project").click();
@@ -495,10 +507,12 @@ try {
   await page.reload();
   await button("Set payment").click();
   await page.getByRole("button", { name: "Payment", exact: true }).click();
-  assert.equal(await page.getByLabel(/Bill to/).inputValue(), "Example address");
-  await page.getByText(/The default due date is 20 days from draft creation/).waitFor();
-  await page.getByLabel("Payment instructions").fill("Transfer");
-  await page.getByLabel("Due date").fill("01/01/2099");
+  await button("Edit bill to").getByText("Example address").waitFor();
+  await button("Edit bill from").getByText("Business details").waitFor();
+  await page.getByRole("combobox", { name: "Due date" }).getByText("20 days from today").waitFor();
+  await page.getByLabel("Payment instructions", { exact: true }).fill("Transfer");
+  await page.getByRole("combobox", { name: "Due date" }).click();
+  await page.getByRole("option", { name: "30 days from today" }).click();
   await button("Back to invoices").click();
   await button("Review draft").click();
   await button("Edit draft").click();

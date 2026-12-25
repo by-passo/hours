@@ -179,3 +179,12 @@
     min-height: 44px;
   }
 }
+
+.portal-payment-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.portal-row > .portal-payment-actions {
+  flex: 1 0 100%;
+}

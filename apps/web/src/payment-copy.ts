@@ -14,6 +14,7 @@ export function paymentDefaults(client: { language?: string; currency: Currency;
 }
 
 type Details = {
+  provider?: string;
   payment?: string;
   accepted?: string;
   pix?: string;
@@ -42,7 +43,10 @@ export function buildPaymentCopy(language: InstructionLanguage, currency: Curren
     paragraphs.push(`${intro}\n${invoices}`);
   }
   if (payment) {
-    const intro = pt ? "Para pagar esta fatura, use o link abaixo:" : "To pay this invoice, use the following link:";
+    const via = details.provider ? (pt ? " com " : " with ") + details.provider : "";
+    const intro = pt
+      ? `Para pagar esta fatura${via}, use o link abaixo:`
+      : `To pay this invoice${via}, use the following link:`;
     const methods = accepted ? `\n(${pt ? "Aceita" : "Accepts"} ${accepted})` : "";
     paragraphs.push(`${intro}\n${payment}${methods}`);
   }
