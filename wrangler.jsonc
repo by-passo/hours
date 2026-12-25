@@ -11,7 +11,15 @@
   },
   "workers_dev": false,
   "env": {
-    "preview": { "name": "passo-hours-preview", "workers_dev": false },
-    "production": { "name": "passo-hours-production", "workers_dev": false }
+    "preview": {
+      "name": "passo-hours-preview",
+      "workers_dev": false,
+      "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "00000000000000000000000000000000" }]
+    },
+    "production": {
+      "name": "passo-hours-production",
+      "workers_dev": false,
+      "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "00000000000000000000000000000000" }]
+    }
   }
 }
