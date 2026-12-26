@@ -73,13 +73,25 @@ export async function checkWorkspaceRestore(page: Page, origin: string, readCode
   await dialog.getByText(/Couldn’t confirm the restore/).waitFor();
   await confirm.click();
   await page.getByText(/Workspace restored/).waitFor();
+  await button("Dismiss notification").click();
+  await page.getByText(/Workspace restored/).waitFor({ state: "hidden" });
   assert.equal(restores.length, 2);
   assert.equal(restores[0], restores[1]);
   await page.reload();
   await button("Settings").click();
   assert.equal(await button("Restore from JSON").count(), 0);
   const restored = JSON.parse((await downloadWorkspace()).toString()).workspace;
-  for (const key of ["clients", "projects", "entries", "clockify", "invoices", "issuer", "profile", "counters"])
+  for (const key of [
+    "clients",
+    "projects",
+    "entries",
+    "clockify",
+    "invoices",
+    "invoiceDescriptions",
+    "issuer",
+    "profile",
+    "counters"
+  ])
     assert.deepEqual(restored[key], exported.workspace[key]);
   await button("Profile").click();
   await page.getByText(recipient, { exact: true }).waitFor();

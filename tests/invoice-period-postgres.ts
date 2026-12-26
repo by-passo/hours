@@ -83,6 +83,7 @@ try {
     assert.equal(issued.number, "TEST-2024-01-001");
     const stored = await load(query, owner, async () => true);
     assert.equal(stored.invoices[0].issuerDetails, "Studio");
+    assert.deepEqual(stored.invoiceDescriptions, { [w.projects[0].id]: ["Work"] });
     assert.deepEqual(stored.invoices[0].paymentLinks, base.paymentLinks);
     assert.deepEqual([w.entries[0].start, w.entries[0].end], [start, end]);
     throw rollback;

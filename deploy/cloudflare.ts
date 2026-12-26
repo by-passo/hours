@@ -30,7 +30,8 @@ const vars = {
   SUPABASE_PUBLISHABLE_KEY: env.VITE_SUPABASE_PUBLISHABLE_KEY,
   MCP_CLIENTS: JSON.stringify(clients)
 };
-if (!values.prebuilt) execFileSync("vp", ["build", "apps/web"], { stdio: "inherit" });
+if (!values.prebuilt)
+  execFileSync("vp", ["build", "apps/web"], { stdio: "inherit", env: { ...process.env, TARGET: target } });
 if (!existsSync("apps/web/dist/index.html")) throw new Error("Build the web app before deploying.");
 if (values.bundle && !existsSync(values.bundle)) throw new Error("The validated Worker bundle is missing.");
 let configPath = "wrangler.jsonc";

@@ -1,4 +1,4 @@
-import { $, component$, sync$, useConstant, useId, useSignal } from "@qwik.dev/core";
+import { $, component$, Slot, sync$, useConstant, useId, useSignal, type JSXChildren } from "@qwik.dev/core";
 import { CaretDown, Check, Icon } from "./icon.tsx";
 import type { Choice } from "./search-picker.tsx";
 import "./choice.css";
@@ -13,24 +13,31 @@ type Props = {
   disabled?: boolean;
   name?: string;
   display?: string;
+  // Children supply the footer button's content. Actions never become form values.
+  action$?: () => void;
+  children?: JSXChildren;
 };
 
 // The trigger keeps keyboard focus. Highlighting an option never changes the
 // committed value, including when the caller declines a change.
-export const Select = component$(({ label, options, value, change$, showLabel, disabled, name, display }: Props) => {
+export const Select = component$((props: Props) => {
+  const { label, options, value, change$, showLabel, disabled, name, display, action$ } = props;
   const id = useId();
   const trigger = useSignal<HTMLButtonElement>();
   const menu = useSignal<HTMLElement>();
-  const cursor = useSignal<string>();
+  const cursor = useSignal<string | null>();
   const search = useConstant(() => ({ prefix: "", last: 0 }));
   const selected = options.find((item) => item.id === value);
   const open = cursor.value !== undefined;
   const active = options.findIndex((item) => item.id === cursor.value);
   const optionId = (index: number) => `${id}-option-${index}`;
 
-  function choose(item: Choice) {
+  function close() {
     menu.value?.hidePopover();
     trigger.value?.focus({ preventScroll: true });
+  }
+  function choose(item: Choice) {
+    close();
     if (!disabled && item.id !== value) change$(item.id);
   }
   function highlight(index: number) {
@@ -51,8 +58,8 @@ export const Select = component$(({ label, options, value, change$, showLabel, d
         aria-expanded={open}
         aria-controls={`${id}-options`}
         aria-activedescendant={active < 0 ? undefined : optionId(active)}
-        popovertarget={`${id}-options`}
-        disabled={disabled || !options.length}
+        popovertarget={`${id}-menu`}
+        disabled={disabled || (!options.length && !action$)}
         ref={trigger}
         onKeyDown$={[
           sync$((event: KeyboardEvent, el: HTMLButtonElement) => {
@@ -63,10 +70,10 @@ export const Select = component$(({ label, options, value, change$, showLabel, d
             }
           }),
           $((event: KeyboardEvent, el: HTMLButtonElement) => {
-            if (event.isComposing || event.metaKey || event.ctrlKey || !options.length) return;
+            if (event.isComposing || event.metaKey || event.ctrlKey) return;
             const key = event.key;
             if (key === "Tab" || key === "Escape") {
-              menu.value?.hidePopover();
+              if (!action$ || event.shiftKey || key === "Escape") menu.value?.hidePopover();
               return;
             }
             if (key === "Enter" || key === " ") {
@@ -76,6 +83,7 @@ export const Select = component$(({ label, options, value, change$, showLabel, d
             const arrow = key === "ArrowDown" || key === "ArrowUp";
             if (!arrow && key !== "Home" && key !== "End" && (event.altKey || key.length !== 1)) return;
             if (!open) el.click();
+            if (!options.length) return;
             if (arrow) {
               if (open) highlight((active + (key === "ArrowDown" ? 1 : -1) + options.length) % options.length);
             } else if (key === "Home" || key === "End") {
@@ -101,41 +109,58 @@ export const Select = component$(({ label, options, value, change$, showLabel, d
         <Icon icon={CaretDown} size={14} />
       </button>
       <span
-        id={`${id}-options`}
+        id={`${id}-menu`}
         ref={menu}
         class="select-menu"
         popover="auto"
-        role="listbox"
-        aria-label={label}
         onBeforeToggle$={(event) => {
           search.prefix = "";
-          cursor.value = event.newState === "open" ? (selected ?? options[0])?.id : undefined;
+          cursor.value = event.newState === "open" ? ((selected ?? options[0])?.id ?? null) : undefined;
         }}
         onToggle$={(_, el) => {
           if (el.matches(":popover-open")) el.querySelector("[data-active]")?.scrollIntoView({ block: "nearest" });
         }}
       >
-        {/* Qwik drops empty keys. Keep the "Not set" row mounted as the cursor moves. */}
-        {options.map((item, index) => (
-          <span
-            key={`choice:${item.id}`}
-            id={optionId(index)}
-            role="option"
-            class="choice-option"
-            aria-selected={item.id === value}
-            data-active={index === active}
-            preventdefault:mousedown
-            onPointerMove$={(event) => {
-              if (event.pointerType === "mouse") cursor.value = item.id;
-            }}
-            onClick$={() => choose(item)}
-          >
-            <span class="choice-check">
-              <Icon icon={Check} />
+        {/* Scrollable lists can otherwise intercept Tab on the way to the footer. */}
+        <span role="listbox" id={`${id}-options`} aria-label={label} tabIndex={-1}>
+          {/* Qwik drops empty keys. Keep the "Not set" row mounted as the cursor moves. */}
+          {options.map((item, index) => (
+            <span
+              key={`choice:${item.id}`}
+              id={optionId(index)}
+              role="option"
+              class="choice-option"
+              aria-selected={item.id === value}
+              data-active={index === active}
+              preventdefault:mousedown
+              onPointerMove$={(event) => {
+                if (event.pointerType === "mouse") cursor.value = item.id;
+              }}
+              onClick$={() => choose(item)}
+            >
+              <span class="choice-check">
+                <Icon icon={Check} />
+              </span>
+              <span>{item.label}</span>
             </span>
-            <span>{item.label}</span>
-          </span>
-        ))}
+          ))}
+        </span>
+        {action$ && (
+          <button
+            type="button"
+            class="picker-add"
+            disabled={disabled}
+            onKeyDown$={(event) => {
+              if (event.key === "Tab" && !event.shiftKey) menu.value?.hidePopover();
+            }}
+            onClick$={() => {
+              close();
+              action$();
+            }}
+          >
+            <Slot />
+          </button>
+        )}
       </span>
     </span>
   );

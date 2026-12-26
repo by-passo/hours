@@ -110,6 +110,28 @@ function groupFor(status: InvoiceState) {
   if (status === "Open" || status === "Partial" || status === "Late") return "open";
 }
 
+export function invoiceProjectLinks(entries: Entry[]) {
+  const byEntry = new Map(entries.map((entry) => [entry.id, entry.project]));
+  const byInvoice = new Map<string, Set<string>>();
+  for (const entry of entries) {
+    if (!entry.invoice) continue;
+    const projects = byInvoice.get(entry.invoice) ?? new Set<string>();
+    projects.add(entry.project);
+    byInvoice.set(entry.invoice, projects);
+  }
+  return (invoice: Invoice) => {
+    const linked = new Set(byInvoice.get(invoice.id));
+    let missing = false;
+    for (const line of invoice.lines)
+      for (const id of line.entryIds ?? []) {
+        const owner = byEntry.get(id);
+        if (owner) linked.add(owner);
+        else missing = true;
+      }
+    return { linked, missing };
+  };
+}
+
 export function invoiceOverview(w: Workspace, today: string, filters: InvoiceFilters) {
   const { client, project, filter, search } = filters;
   const scoped = clientInvoices(w, client);
@@ -117,14 +139,7 @@ export function invoiceOverview(w: Workspace, today: string, filters: InvoiceFil
   let unlinked = 0;
   let invoices = scoped.invoices;
   if (project) {
-    const byEntry = new Map(w.entries.map((entry) => [entry.id, entry.project]));
-    const byInvoice = new Map<string, Set<string>>();
-    for (const entry of w.entries) {
-      if (!entry.invoice) continue;
-      const projects = byInvoice.get(entry.invoice) ?? new Set<string>();
-      projects.add(entry.project);
-      byInvoice.set(entry.invoice, projects);
-    }
+    const projects = invoiceProjectLinks(w.entries);
     invoices = invoices.filter((invoice) => {
       // A project filter selects whole invoices, never an inferred share.
       // Historical snapshots do not have stable links to workspace projects.
@@ -132,14 +147,7 @@ export function invoiceOverview(w: Workspace, today: string, filters: InvoiceFil
         unlinked++;
         return false;
       }
-      const linked = new Set(byInvoice.get(invoice.id));
-      let missing = false;
-      for (const line of invoice.lines)
-        for (const id of line.entryIds ?? []) {
-          const owner = byEntry.get(id);
-          if (owner) linked.add(owner);
-          else missing = true;
-        }
+      const { linked, missing } = projects(invoice);
       if (!linked.has(project) && (!linked.size || missing)) unlinked++;
       return linked.has(project);
     });

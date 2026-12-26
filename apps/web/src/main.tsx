@@ -8,14 +8,15 @@ import { WorkspaceNav, destinations, forgetSidebar, initialPage, type Page } fro
 import { Appearance, type Theme } from "../../../packages/ui/appearance.tsx";
 import { applyTheme } from "../../../packages/ui/theme.ts";
 import { setAnalyticsConsent, trackAction } from "./analytics.ts";
-import { forgetGettingStarted, GettingStarted } from "./getting-started.tsx";
+import { forgetGettingStarted, WorkspaceNotifications } from "./getting-started.tsx";
+import { FeatureWelcome, welcomeFor } from "./feature-welcome.tsx";
 import { request } from "../../../packages/ui/request.ts";
 import { Projects, Tracking } from "./work.tsx";
 import { Invoices } from "./invoices.tsx";
 import { saveInvoiceSplit } from "./invoice-divider.tsx";
 import type { InvoiceGuard, SaveDraft } from "./draft-autosave.ts";
 import { ClientPortal, LivePortal } from "./portal.tsx";
-import { ImportData } from "./import-data.tsx";
+import { ImportDialog } from "./import-data.tsx";
 import { importCache } from "./import-cache.ts";
 import { Onboarding } from "./onboarding.tsx";
 import { Settings, consent, IssuerForm, type Member } from "./settings.tsx";
@@ -158,7 +159,8 @@ const Login = component$(() => {
   );
 });
 
-const App = component$(({ initial, clients }: { initial: Member; clients: Record<string, string> }) => {
+type AppConfig = { clients: Record<string, string>; country?: string };
+const App = component$(({ initial, clients, country }: AppConfig & { initial: Member }) => {
   const connecting = location.pathname === extensionPath;
   const state = useSignal(initial);
   const invoiceGuard = useConstant(() => noSerialize<InvoiceGuard>({}))!;
@@ -167,6 +169,7 @@ const App = component$(({ initial, clients }: { initial: Member; clients: Record
     isNewWorkspace(initial) && location.pathname !== "/authorize" && !connecting ? "start" : undefined
   );
   const page = useSignal(initialPage(initial));
+  const importing = useSignal(location.pathname === "/import" && !setup.value);
   const context = useSignal<{
     project?: string;
     newForClient?: string;
@@ -195,6 +198,13 @@ const App = component$(({ initial, clients }: { initial: Member; clients: Record
     window.scrollTo(0, 0);
   }
   const error = useSignal("");
+  function openImport() {
+    importing.value = true;
+  }
+  function closeImport() {
+    importing.value = false;
+    if (location.pathname === "/import") history.replaceState(null, "", destinations[page.value].path);
+  }
   const w = state.value;
   const forgetImport = () =>
     importCache(w.accountId, () => {
@@ -309,23 +319,19 @@ const App = component$(({ initial, clients }: { initial: Member; clients: Record
         error={error.value}
         localOwner={localOwner}
         editing={editing}
-        startImport={page.value === "Platform imports"}
+        startImport={location.pathname === "/import"}
         restore$={restore}
         close$={() => navigate(editing ? "Profile" : "Timesheet")}
-        finish$={(goal) =>
+        finish$={(goal) => {
           navigate(
-            editing
-              ? "Profile"
-              : goal === "invoicing"
-                ? "Invoices"
-                : goal === "projects"
-                  ? "Projects"
-                  : goal === "importing"
-                    ? "Platform imports"
-                    : "Timesheet"
-          )
-        }
-        openImports$={() => navigate("Platform imports")}
+            editing ? "Profile" : goal === "invoicing" ? "Invoices" : goal === "projects" ? "Projects" : "Timesheet"
+          );
+          if (!editing && goal === "importing") openImport();
+        }}
+        openImports$={() => {
+          navigate("Profile");
+          openImport();
+        }}
         openInvoices$={() => navigate("Invoices")}
       />
     );
@@ -353,6 +359,8 @@ const App = component$(({ initial, clients }: { initial: Member; clients: Record
   async function leavePage(name: Page) {
     if (!invoiceGuard.leave || (await invoiceGuard.leave())) navigate(name);
   }
+  const creating = context.value.newProject || context.value.newForClient || context.value.newClient;
+  const welcome = !creating && !context.value.preview && !context.value.invoice && welcomeFor(w, page.value);
   return (
     <div class="shell">
       <WorkspaceNav
@@ -373,13 +381,16 @@ const App = component$(({ initial, clients }: { initial: Member; clients: Record
         }
       />
       <main>
-        {warning}
-        {context.value.restored && (
-          <p role="status">Workspace restored. Review your records before issuing new invoices.</p>
-        )}
-        <GettingStarted w={w} navigate$={leavePage} />
-        {page.value === "Platform imports" ? (
-          <ImportData key="import" w={w} send={send} openInvoices$={() => navigate("Invoices")} />
+        {!importing.value && warning}
+        {welcome ? (
+          <FeatureWelcome
+            key={welcome.feature}
+            welcome={welcome}
+            {...perspectiveProps}
+            send={send}
+            navigate$={leavePage}
+            openImport$={openImport}
+          />
         ) : page.value === "Settings" || page.value === "Profile" ? (
           <Settings
             key="settings"
@@ -389,6 +400,7 @@ const App = component$(({ initial, clients }: { initial: Member; clients: Record
             navigate$={navigate}
             read$={() => memberRequest({})}
             restore$={restore}
+            openImport$={openImport}
             editSetup$={() => {
               error.value = "";
               setup.value = "edit";
@@ -422,8 +434,9 @@ const App = component$(({ initial, clients }: { initial: Member; clients: Record
           />
         ) : page.value === "Clients" ? (
           <Clients
-            key="clients"
+            key={context.value.newClient ? "new-client" : "clients"}
             w={w}
+            country={country}
             send={send}
             project$={(project) => navigate("Projects", { project })}
             newProject$={(newForClient) => navigate("Projects", { newForClient })}
@@ -436,6 +449,7 @@ const App = component$(({ initial, clients }: { initial: Member; clients: Record
           <Projects
             key={context.value.newProject ? "new-project" : "projects"}
             {...perspectiveProps}
+            country={country}
             send={send}
             initialProjectId={context.value.project}
             newForClientId={context.value.newForClient}
@@ -470,12 +484,35 @@ const App = component$(({ initial, clients }: { initial: Member; clients: Record
                     })
                 : undefined
             }
-            openImport$={() => navigate("Platform imports")}
+            openImport$={openImport}
           />
         ) : (
           <Tracking key={page.value} {...perspectiveProps} send={send} reports={page.value === "Reports"} />
         )}
       </main>
+      <WorkspaceNotifications
+        key={w.profile?.context?.goal ?? "tracking"}
+        w={w}
+        page={page.value}
+        hideGuide={!!welcome || !!creating || !!context.value.preview}
+        navigate$={leavePage}
+        openImport$={openImport}
+        restored={context.value.restored}
+        clearRestored$={() => (context.value = { ...context.value, restored: false })}
+      />
+      {importing.value && (
+        <ImportDialog
+          key="import"
+          w={w}
+          send={send}
+          error={error.value}
+          close$={closeImport}
+          openInvoices$={() => {
+            closeImport();
+            void leavePage("Invoices");
+          }}
+        />
+      )}
     </div>
   );
 });
@@ -509,8 +546,8 @@ async function boot() {
     });
   }
   sessionStorage.removeItem("appearance");
-  const { clients } = await request<{ clients: Record<string, string> }>("/api/config");
-  await render(root, <App initial={initial} clients={clients} />);
+  const { clients, country } = await request<AppConfig>("/api/config");
+  await render(root, <App initial={initial} clients={clients} country={country} />);
   setInterval(tick, 1000);
 }
 void boot().catch((e: Error) => (root.textContent = e.message));

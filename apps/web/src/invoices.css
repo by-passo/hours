@@ -448,7 +448,7 @@
     padding: 0;
     gap: 0;
   }
-  .shell > main:has(.invoice-editor) > .getting-started {
+  .shell:has(.invoice-editor) > .notification-tray {
     display: none;
   }
   .invoice-region:has(.invoice-editor) {
@@ -751,10 +751,10 @@
   resize: vertical;
 }
 .payment-copy {
-  margin-top: 15px;
   display: grid;
   min-width: 0;
-  gap: 6px;
+  gap: 10px;
+  grid-template-columns: minmax(0, 1fr);
 }
 .payment-copy > .row button {
   font-size: 12px;
@@ -1157,11 +1157,12 @@
     }
   }
 }
-.payment-copy {
+.invoice-description + section {
   padding-top: 17px;
   border-top: 1px solid var(--line);
+  margin-top: 15px;
+  display: grid;
   gap: 10px;
-  grid-template-columns: minmax(0, 1fr);
 }
 .payment-copy > .row label {
   flex: 0 1 auto;

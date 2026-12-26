@@ -3,7 +3,7 @@ import type { Plugin } from "vite-plus";
 
 // Keep both packages self-contained. The font URL in the HTML must match
 // the fingerprinted file from Fontsource's CSS, not a second copy.
-export const localAssets: Plugin = {
+const localAssets: Plugin = {
   name: "hours-local-assets",
   apply: "build",
   generateBundle() {
@@ -31,8 +31,25 @@ export const localAssets: Plugin = {
   }
 };
 
+// Write the title into the initial HTML, including sign-in and private routes.
+// Both hosted environments use optimized production builds.
+export function clientPlugins(local = false): Plugin[] {
+  return [
+    {
+      name: "hours-page-titles",
+      transformIndexHtml(html, { server }) {
+        // WXT passes development HTML through both serve and build transforms.
+        const prefix = local || server ? "[L] " : process.env.TARGET === "preview" ? "[P] " : "";
+        return html.replace(/<title>(?!\[[LP]\] )/, `<title>${prefix}`);
+      }
+    },
+    localAssets
+  ];
+}
+
 // Both entrypoints render on the client, using local runtime QRLs (no SSR loader).
 export const qwikClient = {
+  plugins: clientPlugins(),
   define: { "globalThis.qRuntimeQrl": "true", __EXPERIMENTAL__: "{}" },
   optimizeDeps: { exclude: ["@qwik.dev/core"] },
   oxc: { jsx: { runtime: "automatic" as const, importSource: "@qwik.dev/core" } }

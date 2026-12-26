@@ -79,7 +79,8 @@ try {
   });
   const response = await fetch(origin);
   assert.equal(response.status, 200);
-  assert.match(await response.text(), /Passo Hours/);
+  const title = target === "preview" ? "[P] Passo Hours" : "Passo Hours";
+  assert((await response.text()).includes(`<title>${title}</title>`));
   const unauthorized = await fetch(`${origin}/api/member`, { method: "POST", body: "{}" });
   assert.equal(unauthorized.status, 401);
 
@@ -93,6 +94,7 @@ try {
     const consent = `${origin}/authorize?client_id=example&state=private`;
     await page.goto(consent);
     await page.getByLabel("Email", { exact: true }).waitFor();
+    assert.equal(await page.title(), title);
     const google = page.getByRole("button", { name: "Continue with Google" });
     await page.keyboard.press("Tab");
     assert(await google.evaluate((el) => el.matches(":focus-visible") && getComputedStyle(el).outlineStyle !== "none"));

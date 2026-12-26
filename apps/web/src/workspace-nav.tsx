@@ -4,7 +4,6 @@ import { logo, type Send } from "../../../packages/ui/common.tsx";
 import {
   CalendarDots,
   ChartBar,
-  FileArrowUp,
   Folder,
   Gear,
   Icon,
@@ -27,7 +26,6 @@ export const destinations = {
   Clients: { icon: Users, path: "/clients" },
   Invoices: { icon: Receipt, path: "/invoices" },
   Profile: { icon: User, path: "/settings/profile" },
-  "Platform imports": { icon: FileArrowUp, path: "/import" },
   Settings: { icon: Gear, path: "/settings" }
 };
 export type Page = keyof typeof destinations;
@@ -148,7 +146,6 @@ export const WorkspaceNav = component$(({ w, send, page, navigate$, signOut$ }: 
           {link("Projects")}
           {link("Clients")}
           {link("Invoices")}
-          {link("Platform imports")}
         </nav>
         <div class="sidebar-settings">{link("Settings")}</div>
       </div>

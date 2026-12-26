@@ -65,6 +65,21 @@ test("round only after adding exact seconds", () => {
   expect(lineAmount(1, 1800)).toBe(1);
 });
 
+test("configuration returns only a coarse country hint from the current Worker request", async () => {
+  const env = {
+    ORIGIN: origin,
+    SUPABASE_URL: "https://supabase.example",
+    SUPABASE_PUBLISHABLE_KEY: "",
+    HYPERDRIVE: { connectionString: "" },
+    ASSETS: { fetch: async () => new Response(null, { status: 404 }) }
+  };
+  const request = () => new Request(origin + "/api/config", { headers: { "CF-IPCountry": "FR" } });
+  const hosted = await worker.fetch(Object.assign(request(), { cf: { country: "BR", city: "Unknown" } }), env);
+  expect(await hosted.json()).toEqual({ clients: {}, country: "BR" });
+  expect(hosted.headers.get("cache-control")).toBe("no-store");
+  expect(await (await worker.fetch(request(), env)).json()).toEqual({ clients: {} });
+});
+
 const restore = (owner: string, input: unknown, operation = crypto.randomUUID()) =>
   api(
     new Request(origin + "/api/member", {
@@ -445,6 +460,94 @@ test("a client project can start unpriced, later accept a rate and still default
     ).status
   ).toBe(200);
   expect((await member(owner, "add_rate", { ...rate, name: "Other", currency: "EUR" })).status).toBe(400);
+});
+
+test("a name-only client has no billing details and can set a currency once", async () => {
+  const owner = crypto.randomUUID();
+  const create = { name: "Volunteer", currency: null, address: "" };
+  const operation = crypto.randomUUID();
+  const send = () => member(owner, "create_client", create, operation);
+  expect((await send()).status).toBe(200);
+  const { clients } = await (await send()).json();
+  expect(clients).toEqual([{ ...create, id: expect.any(String), revision: 1 }]);
+  const bill = { ...clients[0], currency: "EUR", terms: 7 };
+  expect((await member(owner, "update_client", bill)).status).toBe(400);
+  const enable = { ...bill, enableBilling: true };
+  expect((await member(owner, "update_client", enable)).status).toBe(200);
+  expect((await member(owner, "update_client", enable)).status).toBe(400);
+  expect((await member(owner, "update_client", { ...enable, revision: 2, currency: "USD" })).status).toBe(400);
+  for (const currency of [null, "USD"])
+    expect((await member(owner, "update_client", { ...bill, revision: 2, currency })).status).toBe(400);
+  expect((await (await member(owner)).json()).clients).toEqual([{ ...bill, revision: 2 }]);
+});
+
+test("issuing remembers only a single project's public description, separate from drafts and issued copies", async () => {
+  const owner = crypto.randomUUID();
+  const created = await (
+    await member(owner, "start_workspace", {
+      name: "Studio",
+      zone: "UTC",
+      client: "Customer",
+      project: "Alpha",
+      currency: "USD",
+      price: 1500
+    })
+  ).json();
+  await member(owner, "set_issuer", { name: "Studio", zone: "UTC" });
+  const client = created.clients[0].id;
+  const project = created.projects[0].id;
+  const portal = await grant(owner, { kind: "portal", client });
+  async function add(start: number) {
+    const w = await (
+      await member(owner, "add_entry", {
+        project,
+        rate: created.projects[0].rates[0].id,
+        memo: "Private memo",
+        start,
+        end: start + 3600,
+        billable: true
+      })
+    ).json();
+    return w.entries.find((row: { start: number }) => row.start === start).id;
+  }
+  const parts = ["Maintenance for ", { field: "project" }, " · ", { field: "time" }];
+  const input = {
+    client,
+    entries: [{ id: await add(100), revision: 1 }],
+    address: "Office",
+    description: "Maintenance for Alpha · 01:00:00",
+    descriptionParts: parts,
+    instructions: "This payment only",
+    note: "One-time note",
+    due: "2024-12-31",
+    issueDate: "2024-12-10"
+  };
+  const saved = await (await member(owner, "save_invoice_draft", input)).json();
+  expect(saved.invoiceDescriptions).toBeUndefined();
+  const first = { id: saved.invoices[0].id, revision: 1 };
+  const operation = crypto.randomUUID();
+  const issueFirst = () => member(owner, "issue_invoice", first, operation);
+  const issued = await (await issueFirst()).json();
+  expect(issued.invoiceDescriptions).toEqual({ [project]: parts });
+  expect(issued.invoices[0].descriptionParts).toBeUndefined();
+  expect(await (await call("/api/portal", portal, {})).text()).not.toMatch(/invoiceDescriptions|descriptionParts/);
+  expect(readWorkspaceFile(exportWorkspace(issued)).workspace.invoiceDescriptions).toEqual({ [project]: parts });
+  expect(() => exportWorkspace({ ...issued, invoiceDescriptions: { [crypto.randomUUID()]: parts } })).toThrow();
+  const next = await (
+    await member(owner, "save_invoice_draft", {
+      ...input,
+      entries: [{ id: await add(4000), revision: 1 }],
+      description: "Replacement text",
+      descriptionParts: ["Unreviewed", { field: "time" }],
+      issueDate: "2024-12-01"
+    })
+  ).json();
+  expect(next.invoiceDescriptions).toEqual(issued.invoiceDescriptions);
+  await member(owner, "issue_invoice", { id: next.invoices[0].id, revision: 1 });
+  const replay = await (await issueFirst()).json();
+  expect(replay.invoiceDescriptions).toEqual({ [project]: ["Replacement text"] });
+  expect(replay.invoices[1]).toEqual(issued.invoices[0]);
+  expect((await (await member(crypto.randomUUID())).json()).invoiceDescriptions).toBeUndefined();
 });
 
 test("client profiles are owner-scoped replacements, with immutable currency and replay-safe renames", async () => {

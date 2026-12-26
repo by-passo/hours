@@ -38,3 +38,18 @@ export function matchingCountries(query: string) {
       return rank(a) - rank(b) || a.label.localeCompare(b.label, "en");
     });
 }
+
+// A suggestion for a new address only. Never infer from a UTC offset or
+// expand a language alone into a country the browser didn't supply.
+export function suggestedCountry(requestCode: string | undefined, zone: string, locale: string) {
+  if (requestCode && codes.has(requestCode)) return countryChoice(requestCode).label;
+  const location = rawTimeZones.find((item) => item.group.includes(zone));
+  if (location) return countryChoice(location.countryCode).label;
+  try {
+    const region = new Intl.Locale(locale).region;
+    if (region && codes.has(region)) return countryChoice(region).label;
+  } catch {
+    // An invalid locale still leaves the country picker usable.
+  }
+  return "";
+}

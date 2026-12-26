@@ -1,0 +1,64 @@
+.feature-welcome {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  padding-block: clamp(16px, 4vh, 54px) clamp(28px, 10vh, 128px);
+  text-align: center;
+  text-wrap: balance;
+}
+.welcome-art {
+  width: min(256px, 75%, 42vh);
+  margin-bottom: 24px;
+  overflow: visible;
+}
+.shell > main .feature-welcome h1 {
+  font-size: clamp(27px, 3vw, 36px);
+  letter-spacing: -0.045em;
+}
+.feature-welcome > p {
+  max-width: 460px;
+  margin: 12px 0 24px;
+  font-size: 16px;
+  line-height: 1.55;
+}
+.welcome-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+}
+.welcome-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 42px;
+  padding-inline: 17px;
+}
+.feature-welcome .invoice-setup {
+  flex-direction: column;
+  width: min(100%, 430px);
+  padding: 22px 0 0;
+  margin: 32px 0 0;
+  background: transparent;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  gap: 14px;
+}
+.feature-welcome .setup-address-actions {
+  justify-content: center;
+  max-width: 100%;
+}
+.feature-welcome .address-dialog {
+  text-align: start;
+  text-wrap: wrap;
+}
+@media (width < 440px) {
+  .welcome-actions {
+    flex-direction: column;
+    width: min(100%, 284px);
+  }
+}

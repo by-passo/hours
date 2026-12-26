@@ -1,8 +1,8 @@
-import { component$, noSerialize, useConstant, useSignal, useTask$ } from "@qwik.dev/core";
+import { component$, noSerialize, useConstant, useSignal, useTask$, useVisibleTask$ } from "@qwik.dev/core";
 import type { Member } from "./settings.tsx";
 import { importCache, type ImportDraft } from "./import-cache.ts";
 import type { Send } from "../../../packages/ui/common.tsx";
-import { ArrowLeft, ArrowRight, Clock, FileArrowUp, Icon } from "../../../packages/ui/icon.tsx";
+import { ArrowLeft, ArrowRight, Clock, FileArrowUp, Icon, X } from "../../../packages/ui/icon.tsx";
 import { ClockifyImport } from "./clockify.tsx";
 import { changeStep } from "./setup-motion.ts";
 import "./import-data.css";
@@ -13,10 +13,12 @@ const planned = ["Harvest", "Toggl Track", "FreshBooks", "Hubstaff", "Upwork"];
 export function ImportButton({
   submit,
   disabled,
+  modal,
   open$
 }: {
   submit?: boolean;
   disabled?: boolean;
+  modal?: boolean;
   open$?: () => void;
 }) {
   return (
@@ -25,6 +27,7 @@ export function ImportButton({
       class="import-ghost"
       disabled={disabled}
       value="import"
+      aria-haspopup={modal ? "dialog" : undefined}
       onClick$={open$}
     >
       <Icon icon={FileArrowUp} size={18} /> Import from another platform
@@ -40,6 +43,54 @@ type Props = {
   back$?: () => void;
   busy?: boolean;
 };
+
+type DialogProps = Pick<Props, "w" | "send" | "openInvoices$"> & { close$: () => void; error: string };
+
+// Only initial onboarding owns a full page. Keep the current workspace view
+// mounted beneath the dialog so its filters and any unfinished edits survive.
+export const ImportDialog = component$(({ w, send, openInvoices$, close$, error }: DialogProps) => {
+  const dialog = useSignal<HTMLDialogElement>();
+  const saving = useSignal(false);
+  useVisibleTask$(
+    () => {
+      dialog.value?.showModal();
+    },
+    { strategy: "document-ready" }
+  );
+  return (
+    <dialog
+      class="workspace-dialog import-dialog"
+      ref={dialog}
+      aria-label="Platform imports"
+      preventdefault:cancel={saving.value}
+      onClose$={(event, el) => {
+        if (event.target === el) close$();
+      }}
+    >
+      <header>
+        <Icon icon={FileArrowUp} size={18} /> Platform imports
+        <button aria-label="Close imports" disabled={saving.value} onClick$={() => dialog.value?.close()}>
+          <Icon icon={X} size={18} />
+        </button>
+      </header>
+      <div class="import-dialog-body">
+        {error && <p role="alert">{error}</p>}
+        <ImportData
+          w={w}
+          send={async (...args) => {
+            saving.value = true;
+            try {
+              return await send(...args);
+            } finally {
+              saving.value = false;
+            }
+          }}
+          openInvoices$={openInvoices$}
+        />
+      </div>
+    </dialog>
+  );
+});
 
 export const ImportData = component$(({ w, send, openInvoices$, setup$, back$, busy }: Props) => {
   const choosing = useSignal(true);

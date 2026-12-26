@@ -1,5 +1,14 @@
 import { expect, test } from "vite-plus/test";
-import { countryChoice, matchingCountries } from "./countries.ts";
+import { countryChoice, matchingCountries, suggestedCountry } from "./countries.ts";
+
+test("country suggestions prefer the request, then a device zone, then an explicit locale region", () => {
+  expect(suggestedCountry("PT", "America/Sao_Paulo", "en-US")).toBe("Portugal");
+  expect(suggestedCountry(undefined, "America/Sao_Paulo", "en-US")).toBe("Brazil");
+  expect(suggestedCountry("XX", "America/Los_Angeles", "pt-BR")).toBe("United States");
+  expect(suggestedCountry("T1", "UTC", "en-GB")).toBe("United Kingdom");
+  expect(suggestedCountry(undefined, "UTC", "pt")).toBe("");
+  expect(suggestedCountry("unknown", "Etc/UTC", "unknown_locale")).toBe("");
+});
 
 test("countries can be searched by name, code and common local aliases", () => {
   expect(matchingCountries("uni").map((c) => c.label)).toEqual(

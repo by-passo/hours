@@ -177,6 +177,23 @@
   align-items: start;
   gap: 12px;
 }
+.client-editor .client-basics {
+  align-items: end;
+}
+.client-editor .billing-switch {
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 9px;
+  background: var(--bg);
+  color: var(--ink);
+  font-size: 13px;
+}
+.client-editor .client-billing:not([hidden]) {
+  display: grid;
+  gap: 14px;
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
 .client-language {
   display: grid;
   gap: 8px;
@@ -200,6 +217,11 @@
 .client-address-grid {
   align-items: start;
 }
+@container clients (width >= 502px) {
+  .client-address-grid .address-street {
+    grid-column: span 2;
+  }
+}
 .client-address-grid[hidden],
 .postal-field[hidden],
 .legacy-address[hidden] {
@@ -215,7 +237,7 @@
 .legacy-address p {
   white-space: pre-line;
 }
-.client-editor label:not(.row) {
+.client-editor label:not(.row, .billing-switch) {
   color: var(--muted);
   font-size: 12px;
 }
@@ -240,7 +262,7 @@
   border-radius: 9px;
   resize: vertical;
 }
-.client-fields input:read-only {
+.client-fields input[readonly] {
   background: var(--bg);
   color: var(--muted);
 }

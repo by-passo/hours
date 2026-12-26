@@ -122,7 +122,7 @@ export const SearchPicker = component$(
               ]}
             />
           </div>
-          <div class="picker-results" ref={results} role="listbox" aria-label={list} id={`${id}-results`}>
+          <div class="picker-results" ref={results} role="listbox" aria-label={list} id={`${id}-results`} tabIndex={-1}>
             {options.value.map((item, index) => (
               <div
                 role="option"

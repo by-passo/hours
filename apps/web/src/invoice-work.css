@@ -203,12 +203,9 @@
 .invoice-description {
   display: grid;
   gap: 9px;
-  border-top: 1px solid var(--line);
-  padding-top: 18px;
-  margin-top: 8px;
 }
 .invoice-description h2 {
-  font-size: 14px;
+  font-size: 17px;
   font-weight: 650;
 }
 .invoice-description [data-invalid] {

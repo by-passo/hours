@@ -1,6 +1,6 @@
 import { expect, test } from "vite-plus/test";
 import { empty } from "../../../packages/contracts/index.ts";
-import { available, groupTasks, invoicePeriods, startingRange } from "./invoice-work.ts";
+import { available, groupTasks, invoicePeriods, previousDescriptions, startingRange } from "./invoice-work.ts";
 
 function example() {
   const w = empty();
@@ -36,6 +36,32 @@ test("tasks combine stopped time, not gaps, and keep historical rates and source
   expect(groups[0].amount).toBe(7201);
   expect(groups[0].sessions.map((r) => r.entry.id)).toEqual(["1", "2", "3"]);
   expect(groupTasks(rows.map((row, i) => ({ ...row, task: i === 0 ? "Task" : "" })))).toHaveLength(4);
+});
+
+test("earlier workspaces use the latest issued text linked to just that project and client", () => {
+  const w = empty();
+  w.entries = example().map(({ entry }, i) => ({ ...entry, invoice: ["one", "two", "draft", "both", "both"][i] }));
+  const bill = {
+    client: "c",
+    revision: 1,
+    balance: 0,
+    total: 100,
+    currency: "USD" as const,
+    due: "2026-12-31",
+    lines: [],
+    receipts: [],
+    instructions: "One time only"
+  };
+  w.invoices = [
+    { ...bill, id: "draft", description: "Unfinished" },
+    { ...bill, id: "both", number: "A-2026-12-011", issued: "2026-12-20", description: "Combined" },
+    { ...bill, id: "one", number: "A-2026-12-009", issued: "2026-12-19", description: "Earlier" },
+    { ...bill, id: "two", number: "A-2026-12-010", issued: "2026-12-19", description: "Latest" }
+  ];
+  expect(previousDescriptions(w, "c")).toEqual(new Map([["Alpha", ["Latest"]]]));
+  expect(previousDescriptions(w, "other").size).toBe(0);
+  w.invoices[3].description = "Pay via https://example.test/old";
+  expect(previousDescriptions(w, "c").size).toBe(0);
 });
 
 test("period browser starts with today even without work and represents gaps and manual ranges", () => {

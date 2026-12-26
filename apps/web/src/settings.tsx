@@ -74,7 +74,7 @@ type SettingsProps = ProfileProps &
     navigate$: (page: "Settings" | "Profile") => void;
   };
 export const Settings = component$(
-  ({ w, send, page, navigate$, editSetup$, delete$, read$, restore$ }: SettingsProps) => (
+  ({ w, send, page, navigate$, editSetup$, delete$, read$, restore$, openImport$ }: SettingsProps) => (
     <div class="stack settings">
       <SectionHeading level={1} title="Settings" />
       <SegmentedTabs
@@ -90,12 +90,19 @@ export const Settings = component$(
       {page === "Profile" ? (
         <ProfileSettings key="profile" w={w} send={send} editSetup$={editSetup$} delete$={delete$} />
       ) : (
-        <WorkspaceSettings key="workspace" w={w} send={send} read$={read$} restore$={restore$} />
+        <WorkspaceSettings
+          key="workspace"
+          w={w}
+          send={send}
+          read$={read$}
+          restore$={restore$}
+          openImport$={openImport$}
+        />
       )}
     </div>
   )
 );
-const WorkspaceSettings = component$(({ w, send, read$, restore$ }: WorkspaceActions & { w: Member; send: Send }) => {
+const WorkspaceSettings = component$(({ w, send, ...actions }: WorkspaceActions & { w: Member; send: Send }) => {
   return (
     <div class="stack">
       <div class="grid">
@@ -103,7 +110,7 @@ const WorkspaceSettings = component$(({ w, send, read$, restore$ }: WorkspaceAct
           <h2>Business</h2>
           <IssuerForm key="issuer" w={w} send={send} />
         </section>
-        <WorkspaceData w={w} read$={read$} restore$={restore$} />
+        <WorkspaceData w={w} {...actions} />
       </div>
       <section class="card stack">
         <h2>Extension</h2>

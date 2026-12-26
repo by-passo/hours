@@ -37,6 +37,33 @@
   opacity: 1;
   transform: none;
 }
+:is(.search-picker, .select-menu) button.picker-add {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 9px;
+  width: 100%;
+  min-height: 40px;
+  margin-top: 4px;
+  padding: 8px 12px;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0 0 9px 9px;
+  color: var(--accent);
+  background: transparent;
+  font-size: 13px;
+  text-align: left;
+}
+:is(.search-picker, .select-menu) button.picker-add:is(:hover, :focus-visible) {
+  background: var(--soft);
+}
+@media (pointer: coarse) {
+  :is(.search-picker, .select-menu) button.picker-add {
+    min-height: 46px;
+    font-size: 16px;
+  }
+}
 @media screen and (prefers-reduced-motion: no-preference) and (forced-colors: none) {
   .choice-option::before {
     transition: --choice-fill var(--motion-feedback) var(--motion-ease);

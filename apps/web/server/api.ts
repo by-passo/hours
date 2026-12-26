@@ -93,7 +93,11 @@ async function exchange(req: Request, db: Database, config: Config) {
     scope: (grant.tools as string[]).join(" ")
   });
 }
-export async function api(req: Request, db: Database, config: Config): Promise<Response> {
+export async function api(
+  req: Request & { cf?: { country?: string | null } },
+  db: Database,
+  config: Config
+): Promise<Response> {
   const { pathname: path } = new URL(req.url);
   const { origin } = config;
   const token = req.headers.get("authorization")?.match(/^Bearer (.+)$/i)?.[1] ?? "";
@@ -115,7 +119,7 @@ export async function api(req: Request, db: Database, config: Config): Promise<R
       token_endpoint_auth_methods_supported: ["none"],
       scopes_supported: tools
     });
-  if (path === "/api/config") return Response.json({ clients: config.clients });
+  if (path === "/api/config") return Response.json({ clients: config.clients, country: req.cf?.country ?? undefined });
   if (req.method !== "POST") return new Response(null, { status: 405 });
   if (path === "/mcp" && req.headers.has("origin") && req.headers.get("origin") !== origin)
     return new Response(null, { status: 403 });

@@ -1,6 +1,6 @@
 import { defineConfig } from "wxt";
 import { localExtension } from "../../packages/contracts/local.ts";
-import { localAssets, qwikClient } from "../../packages/ui/build.ts";
+import { clientPlugins, qwikClient } from "../../packages/ui/build.ts";
 export default defineConfig({
   manifestVersion: 3,
   dev: {
@@ -19,5 +19,5 @@ export default defineConfig({
     permissions: ["sidePanel"],
     action: { default_title: "Passo Hours" }
   },
-  vite: () => ({ ...qwikClient, plugins: [localAssets] })
+  vite: ({ command }) => ({ ...qwikClient, plugins: clientPlugins(command === "serve") })
 });

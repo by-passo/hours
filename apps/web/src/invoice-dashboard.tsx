@@ -436,7 +436,7 @@ export const InvoiceDashboard = component$((props: DashboardProps) => {
           Available to bill · {duration(available.seconds)} · {available.count}{" "}
           {available.count === 1 ? "session" : "sessions"}
         </span>
-        <ImportButton open$={openImport$} />
+        <ImportButton modal open$={openImport$} />
       </div>
     </section>
   );

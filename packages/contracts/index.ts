@@ -110,7 +110,7 @@ const methodName = z
   .trim()
   .max(80)
   .regex(/^\p{L}[\p{L}\p{M} &()+/'-]*$/u);
-const clientProfile = z.strictObject({
+export const billingClientProfile = z.strictObject({
   name: text,
   currency,
   address: z.string().trim().max(500),
@@ -130,12 +130,13 @@ const projectFields = {
   cost: z.int().nonnegative().max(1_000_000_000).optional()
 };
 export const instructionLimit = 4000;
-// Only drafts retain the editable pieces. Public documents use the reviewed plain text.
+// Editable pieces stay private. Public documents use the reviewed plain text.
 const descriptionPart = z.union([
   z.string().max(300),
   z.strictObject({ field: z.enum(["project", "period", "client", "time"]) })
 ]);
 export type DescriptionPart = z.infer<typeof descriptionPart>;
+const descriptionParts = z.array(descriptionPart).max(300);
 const commands = {
   start_workspace: setup,
   upsert_setup: setup.extend({
@@ -144,8 +145,15 @@ const commands = {
     projectId: id.optional(),
     theme: theme.optional()
   }),
-  create_client: clientProfile,
-  update_client: clientProfile.extend({ ...edit, currency: currency.nullable() }),
+  create_client: z.union([
+    billingClientProfile,
+    z.strictObject({ name: text, currency: z.null(), address: z.literal("") })
+  ]),
+  update_client: billingClientProfile.extend({
+    ...edit,
+    currency: currency.nullable(),
+    enableBilling: z.literal(true).optional()
+  }),
   import_clockify: z.strictObject({
     source: text,
     account: clockifyAccount,
@@ -179,7 +187,7 @@ const commands = {
       .max(500),
     // While editing, the private draft can precede its public copy and payment details.
     description: z.string().trim().max(300),
-    descriptionParts: z.array(descriptionPart).max(300).optional(),
+    descriptionParts: descriptionParts.optional(),
     display: invoiceDisplay.optional(),
     order: documentOrder.optional(),
     issueDate: z.iso.date().optional(),
@@ -227,7 +235,7 @@ const commands = {
 };
 // Portable records, not the member API response. Reuse command constraints for
 // saved fields while retaining legacy records without revisions or line IDs.
-const clientRecord = commands.update_client.partial({ revision: true });
+const clientRecord = commands.update_client.omit({ enableBilling: true }).partial({ revision: true });
 const projectRecord = commands.create_project.omit({ price: true, currency: true }).extend({
   id,
   revision: count.optional(),
@@ -273,6 +281,8 @@ export const workspaceData = z.strictObject({
   projects: z.array(projectRecord),
   entries: z.array(entryRecord),
   invoices: z.array(invoiceRecord),
+  // The last work description issued for each individual project.
+  invoiceDescriptions: z.record(id, descriptionParts).optional(),
   clockify: clockifyHistory.optional(),
   counters: z.record(z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/), z.int().positive())
 });

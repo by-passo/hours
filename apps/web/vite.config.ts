@@ -2,14 +2,14 @@ import { defineConfig } from "vite-plus";
 import { localApiOrigin } from "./server/local-origin.ts";
 import { supabaseApi } from "./server/supabase.ts";
 import { localWorkspace } from "../../packages/contracts/local.ts";
-import { localAssets, qwikClient } from "../../packages/ui/build.ts";
+import { qwikClient } from "../../packages/ui/build.ts";
 
 export default defineConfig({
   ...qwikClient,
   // Let the API respond to extension preflights, not Vite's general CORS handler.
   server: { host: localWorkspace.hostname, port: Number(localWorkspace.port), strictPort: true, cors: false },
   plugins: [
-    localAssets,
+    ...qwikClient.plugins,
     {
       name: "hours-local-only",
       configureServer(server) {

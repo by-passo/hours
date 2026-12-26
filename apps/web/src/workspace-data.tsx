@@ -9,13 +9,14 @@ import {
 } from "../../../packages/import/workspace.ts";
 import { FileArrowUp, Icon } from "../../../packages/ui/icon.tsx";
 import { count } from "./import-review.ts";
+import { ImportButton } from "./import-data.tsx";
 import type { Member } from "./settings.tsx";
 import "./workspace-data.css";
 
 export type Restore = (input: RestoreInput, operation: string) => Promise<void>;
-export type WorkspaceActions = { read$: () => Promise<Member>; restore$: Restore };
+export type WorkspaceActions = { read$: () => Promise<Member>; restore$: Restore; openImport$: () => void };
 
-export const WorkspaceData = component$(({ w, read$, restore$ }: WorkspaceActions & { w: Member }) => {
+export const WorkspaceData = component$(({ w, read$, restore$, openImport$ }: WorkspaceActions & { w: Member }) => {
   const busy = useSignal(false);
   const error = useSignal("");
   const running = w.entries.some((entry) => entry.end === null);
@@ -54,6 +55,7 @@ export const WorkspaceData = component$(({ w, read$, restore$ }: WorkspaceAction
         {busy.value ? "Preparing export…" : "Export workspace JSON"}
       </button>
       {running && <small>Stop the timer before exporting.</small>}
+      <ImportButton modal open$={openImport$} disabled={busy.value} />
       {error.value && <p role="alert">{error.value}</p>}
       {w.accountEmail && canRestore(w) ? (
         <RestoreWorkspace w={w} restore$={restore$} />
