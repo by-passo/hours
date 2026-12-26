@@ -1,9 +1,6 @@
 .setup:has(.clockify-tree) {
   --setup-width: clamp(585px, 100vw - 170px, 704px);
 }
-.clockify.import-card:has(.clockify-tree) {
-  width: min(704px, 100%);
-}
 .clockify {
   min-width: 0;
   container-type: inline-size;

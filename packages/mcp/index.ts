@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { schemas, type Client, type Project, type Workspace } from "../contracts/index.ts";
+import { billingClientProfile, schemas, type Client, type Project, type Workspace } from "../contracts/index.ts";
 import { lineAmount } from "../billing/index.ts";
 
 const reads = [
@@ -13,7 +13,7 @@ const reads = [
 // Existing grants cover the original create fields, not private editor settings.
 // Use the same strict input boundary for discovery and execution.
 const writes = {
-  create_client: schemas.create_client.pick({ name: true, currency: true, address: true }),
+  create_client: billingClientProfile.pick({ name: true, currency: true, address: true }),
   create_project: schemas.create_project.pick({
     client: true,
     name: true,

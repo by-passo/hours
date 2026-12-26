@@ -28,13 +28,13 @@ export function readAddress(data: FormData) {
   return { address, billingAddress, country };
 }
 
-type AddressProps = { client?: AddressSource; disabled: boolean };
-export const BillingAddressFields = component$(({ client, disabled }: AddressProps) => {
+type AddressProps = { client?: AddressSource; disabled: boolean; defaultCountry?: string };
+export const BillingAddressFields = component$(({ client, disabled, defaultCountry }: AddressProps) => {
   const id = useId();
   const parsed =
     !client?.billingAddress && client?.address ? parseLegacyAddress(client.address, client.country) : undefined;
   const initial = client?.billingAddress ?? parsed?.address ?? empty;
-  const country = useSignal(client?.country ?? parsed?.country ?? "");
+  const country = useSignal(client?.country ?? parsed?.country ?? defaultCountry ?? "");
   const structured = useSignal(!client?.address || !!client.billingAddress || !!parsed);
   const section = useSignal<HTMLFieldSetElement>();
   const pending = useSignal<AbortController>();
@@ -78,7 +78,8 @@ export const BillingAddressFields = component$(({ client, disabled }: AddressPro
 
   async function lookup(code: string) {
     const currentCountry = countryChoice(country.value).id;
-    if (!lookupEnabled.value || !code.trim() || !["US", "BR"].includes(currentCountry)) return;
+    if (section.value?.disabled || !lookupEnabled.value || !code.trim() || !["US", "BR"].includes(currentCountry))
+      return;
     const key = `${currentCountry}:${code.trim()}`;
     if (lastLookup.value === key) return;
     clearLookup();

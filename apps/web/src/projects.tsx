@@ -1,12 +1,12 @@
 import { component$, Fragment, useSignal } from "@qwik.dev/core";
 import { lineAmount } from "../../../packages/billing/index.ts";
-import { find, currency, type Client, type Project, type Workspace } from "../../../packages/contracts/index.ts";
+import { find, type Client, type Project, type Workspace } from "../../../packages/contracts/index.ts";
 import { localDay } from "../../../packages/tracking/index.ts";
 import { field, formHandler, money, now, type Send } from "../../../packages/ui/common.tsx";
 import { CaretLeft, CaretRight, Icon, Plus, X } from "../../../packages/ui/icon.tsx";
 import { Tooltip } from "../../../packages/ui/tooltip.tsx";
-import { CurrencyPicker, RateField, rateFrom } from "../../../packages/ui/rate-field.tsx";
-import { EmptyState, ProjectChip, SectionHeading, SegmentedTabs } from "../../../packages/ui/primitives.tsx";
+import { RateField, rateFrom } from "../../../packages/ui/rate-field.tsx";
+import { EmptyState, ProjectChip, SegmentedTabs } from "../../../packages/ui/primitives.tsx";
 import { ProjectBreakdown, timeLabel, rangeLabel, type OpenInvoices, type ProjectTab } from "./project-breakdown.tsx";
 import { ProjectChart } from "./project-chart.tsx";
 import { ProjectEditor } from "./project-editor.tsx";
@@ -18,6 +18,7 @@ import { chooseProject, projectChoices } from "./perspective.ts";
 
 type Props = PerspectiveProps & { send: Send };
 type ProjectProps = Props & {
+  country?: string;
   initialProjectId?: string;
   initialTab?: ProjectTab;
   newForClientId?: string;
@@ -271,61 +272,22 @@ export const Projects = component$((props: ProjectProps) => {
   const { w, send, changePerspective$, initialProjectId, initialTab, newForClientId, initialNew, invoices$, cancel$ } =
     props;
   const perspective = props.perspective.value;
-  const clientId = useSignal(newForClientId);
-  const editor = useSignal<"client" | "project" | "edit" | undefined>(
-    initialNew || newForClientId ? "project" : undefined
-  );
+  const editor = useSignal<"project" | "edit" | undefined>(initialNew || newForClientId ? "project" : undefined);
   const project = w.projects.find((p) => p.id === perspective.project);
   if (editor.value) {
-    const addingClient = editor.value === "client";
     const editing = editor.value === "edit";
     return (
-      <section class="card stack project-editor">
-        <SectionHeading level={1} title={addingClient ? "New client" : editing ? "Edit project" : "New project"}>
-          {!addingClient && !editing && <button onClick$={() => (editor.value = "client")}>New client</button>}
-          {(cancel$ || project || addingClient) && (
-            <button onClick$={() => (cancel$ ? cancel$() : (editor.value = undefined))}>Cancel</button>
-          )}
-        </SectionHeading>
-        {addingClient ? (
-          <form
-            preventdefault:submit
-            onSubmit$={formHandler(async (f) => {
-              if (
-                await send("create_client", {
-                  name: field(f, "name"),
-                  currency: field(f, "currency"),
-                  address: field(f, "address")
-                })
-              ) {
-                clientId.value = undefined;
-                editor.value = "project";
-              }
-            })}
-          >
-            <label>
-              Client name
-              <input name="name" maxLength={300} required />
-            </label>
-            <label>
-              Billing address
-              <textarea name="address" rows={3} maxLength={500} placeholder="Required when invoicing" />
-            </label>
-            <CurrencyPicker value={w.profile?.currency ?? currency.options[0]} />
-            <button class="primary">Create client</button>
-          </form>
-        ) : (
-          <ProjectEditor
-            key={editing ? project?.id : "create"}
-            project={editing ? project : undefined}
-            today={localDay(now(), w.issuer.zone)}
-            clients={w.clients}
-            clientId={clientId.value}
-            send={send}
-            done$={() => (editor.value = undefined)}
-          />
-        )}
-      </section>
+      <ProjectEditor
+        key={editing ? project?.id : "create"}
+        project={editing ? project : undefined}
+        today={localDay(now(), w.issuer.zone)}
+        w={w}
+        country={props.country}
+        clientId={newForClientId}
+        send={send}
+        cancel$={cancel$ ?? (() => (editor.value = undefined))}
+        done$={() => (editor.value = undefined)}
+      />
     );
   }
   const choices = projectChoices(w, perspective.client);

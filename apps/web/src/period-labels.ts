@@ -1,4 +1,7 @@
-import type { Cycle, Period, Schedule } from "../../../packages/billing/calendar.ts";
+import type { Cycle, Schedule } from "../../../packages/billing/calendar.ts";
+import { fullDate } from "../../../packages/billing/description.ts";
+export { fullDate };
+export { periodLabel } from "../../../packages/billing/description.ts";
 
 export const cycleLabels = {
   weekly: "Weekly · Mon",
@@ -14,12 +17,6 @@ export function periodUnit(cycle: Schedule["cycle"]) {
 const month = new Intl.DateTimeFormat("en-US", { month: "short", timeZone: "UTC" });
 const monthYear = new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
 const day = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
-export const fullDate = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "UTC" });
-
-export function periodLabel({ from, through }: Period) {
-  if (!from || !through || from > through) return "";
-  return fullDate.formatRange(new Date(from), new Date(through));
-}
 
 export function chartDate(from: string, cycle: Schedule["cycle"]) {
   return (cycle === "monthly" ? month : day).format(new Date(from));

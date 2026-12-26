@@ -51,10 +51,7 @@
   position: fixed;
   width: min(310px, 100vw - 20px);
   max-height: min(320px, 90dvh);
-  overflow-y: auto;
-  overscroll-behavior: contain;
   padding: 4px;
-  scroll-padding-block: 4px;
   border: 1px solid var(--line);
   border-radius: 11px;
   background: var(--card);
@@ -70,6 +67,15 @@
   white-space: normal;
   overflow-wrap: anywhere;
   user-select: none;
+}
+.select-menu:popover-open {
+  display: flex;
+  flex-direction: column;
+}
+.select-menu [role="listbox"] {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: 4px;
 }
 @supports (position-area: bottom) {
   .select-menu {

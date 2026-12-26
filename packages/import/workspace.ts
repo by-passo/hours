@@ -13,7 +13,7 @@ import {
 import { formatBillingAddress } from "../contracts/address.ts";
 import { lineAmount } from "../billing/index.ts";
 import { checkDisplay } from "../billing/presentation.ts";
-import { containsPortalLink, hasPaymentInstructions } from "../billing/instructions.ts";
+import { containsPortalLink, hasPaymentInstructions, hasPortalCredential } from "../billing/instructions.ts";
 import { checkedZone } from "../tracking/index.ts";
 import { reviewable } from "./archive.ts";
 
@@ -207,6 +207,12 @@ function checkWorkspace(w: Workspace, now: number) {
     }
   }
   const invoices = byId(w.invoices);
+  for (const [project, parts] of Object.entries(w.invoiceDescriptions ?? {})) {
+    requireValid(
+      projects.get(project)?.client && !parts.some((part) => typeof part === "string" && hasPortalCredential(part)),
+      error
+    );
+  }
   const reservations = new Map<string, Reservations>();
   for (const invoice of invoices.values()) {
     requireValid(clients.get(invoice.client)?.currency === invoice.currency, error);

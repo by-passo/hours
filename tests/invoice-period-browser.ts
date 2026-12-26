@@ -412,6 +412,7 @@ try {
   await visitor.route("**/api/config", (route) => route.fulfill({ json: { clients: {} } }));
   await visitor.route("**/api/portal", (route) => route.fulfill({ json: published }));
   await visitor.goto(`${server.resolvedUrls!.local[0]}portal#synthetic`);
+  assert.equal(await visitor.title(), "[L] Passo Hours");
   const actions = visitor.getByRole("group", { name: "Links for TEST-2026-12-001" });
   await actions.getByRole("link", { name: "Pagar com Pix" }).waitFor();
   assert.deepEqual(await actions.getByRole("link").allTextContents(), ["Pagar com Pix", "Ver relatório de horas"]);
@@ -438,6 +439,41 @@ try {
   await visitor.getByRole("article").getByText("Confirmed note").waitFor();
   assert.equal(await visitor.getByRole("article").getByRole("link").count(), 2);
   await visitor.close();
+
+  // A second bill reuses only the work text. Issued notes, destinations,
+  // payment instructions and per-entry details belong to the previous bill.
+  const start = Date.parse("2026-12-22T10:00Z") / 1000;
+  current.entries.push({ ...w.entries[0], id: crypto.randomUUID(), start, end: start + 3600 });
+  await page.reload();
+  const beforeReuse = saves.length;
+  await button("New invoice").click();
+  await waitForDescription("Work");
+  const publicDetails = page.getByRole("region", { name: "Client-facing invoice details" });
+  await publicDetails.getByText(/From this project’s last invoice/).waitFor();
+  assert.equal(await description.innerText(), "Work");
+  assert.equal(await publicDetails.getByLabel("Payment instructions", { exact: true }).inputValue(), "");
+  assert.equal(await live.getByRole("link").count(), 0);
+  assert(!(await live.innerText()).includes("Confirmed note"));
+  assert.equal(saves.length, beforeReuse);
+  await description.fill("Consulting ");
+  await description.press("Control+End");
+  await button("Insert time").click();
+  await waitForDescription("Consulting 01:00:00");
+  await instructions.fill("This bill only");
+  page.once("dialog", (dialog) => dialog.accept());
+  await button("Create invoice").click();
+  await article.getByText("TEST-2026-12-002").waitFor();
+  current.entries.push({ ...w.entries[0], id: crypto.randomUUID(), start: start + 3600, end: start + 4500 });
+  await page.reload();
+  await button("New invoice").click();
+  await waitForDescription("Consulting 00:15:00");
+  assert.equal(await description.locator("[data-field=time]").count(), 1);
+  assert.equal(await instructions.inputValue(), "");
+  await description.fill("My own draft");
+  await button("Back to invoices").click();
+  await button("Set payment").click();
+  await waitForDescription("My own draft");
+  await button("Back to invoices").click();
 
   const add = (date: string, minutes: number, memo: string, price = rate) => {
     const start = Date.parse(date) / 1000;
@@ -626,6 +662,7 @@ try {
   await page.waitForFunction(() => document.querySelector(".invoice-inputs")!.scrollTop === 0);
   for (const width of [390, 320]) {
     await page.setViewportSize({ width, height: 850 });
+    assert(await page.locator(".invoice-editor").evaluate((el) => el.clientHeight === innerHeight));
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     assert(await divider.isHidden());
     assert(await header.evaluate((el) => el.scrollWidth <= el.clientWidth));

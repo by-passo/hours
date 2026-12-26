@@ -1,33 +1,54 @@
-import { component$, useConstant, useSignal } from "@qwik.dev/core";
-import type { Client, Project } from "../../../packages/contracts/index.ts";
+import { component$, useConstant, useSignal, useVisibleTask$ } from "@qwik.dev/core";
+import { currency, type Client, type Project, type Workspace } from "../../../packages/contracts/index.ts";
 import { field, formHandler, type Send } from "../../../packages/ui/common.tsx";
+import { Icon, Plus } from "../../../packages/ui/icon.tsx";
 import { formatAmount, parseAmount } from "../../../packages/ui/money.ts";
+import { SectionHeading } from "../../../packages/ui/primitives.tsx";
 import { BillableSwitch, RateField, rateFrom } from "../../../packages/ui/rate-field.tsx";
 import { Select } from "../../../packages/ui/select.tsx";
 import { defaultCycle, projectCycle, type Cycle } from "../../../packages/billing/calendar.ts";
 import { CycleFields } from "./billing-cycle.tsx";
+import { ClientEditor } from "./clients.tsx";
 
 type EditorProps = {
   project?: Project;
   clientId?: string;
-  clients: Client[];
+  w: Workspace;
+  country?: string;
   today: string;
   send: Send;
+  cancel$: () => void;
   done$: () => void;
 };
 
-export const ProjectEditor = component$(({ project, clientId, clients, today, send, done$ }: EditorProps) => {
+export const ProjectEditor = component$((props: EditorProps) => {
+  const { project, clientId, w, country, today, send, cancel$, done$ } = props;
+  const { clients } = w;
   // Capture the revision with the fields being edited. A background refresh
   // must not authorize saving an old form against a more recent revision.
   const original = useConstant(() => project);
   const selected = useSignal(original ? (original.client ?? "") : (clientId ?? clients.at(-1)?.id ?? ""));
-  const billable = useSignal(original ? (original.billableByDefault ?? !!original.rates.length) : true);
+  const client = clients.find((c) => c.id === selected.value);
+  const billable = useSignal(original ? (original.billableByDefault ?? !!original.rates.length) : !!client?.currency);
   const schedule = useSignal<Cycle | undefined>(original && projectCycle(original));
   const saving = useSignal(false);
-  const client = clients.find((c) => c.id === selected.value);
+  const adding = useSignal<boolean>();
+  const region = useSignal<HTMLDivElement>();
+  useVisibleTask$(({ track }) => {
+    const showClient = track(adding);
+    if (showClient === undefined) return;
+    region.value
+      ?.querySelector<HTMLElement>(showClient ? ".client-editor [name=name]" : ".project-editor .select-trigger")
+      ?.focus();
+  });
+  function chooseClient(next?: Client) {
+    selected.value = next?.id ?? "";
+    billable.value = !!next?.currency;
+    schedule.value = undefined;
+  }
   const cycle = client ? (schedule.value ?? defaultCycle(billable.value)) : "off";
   const code = client?.currency;
-  return (
+  const form = (
     <form
       preventdefault:submit
       onSubmit$={formHandler(async (data) => {
@@ -71,17 +92,17 @@ export const ProjectEditor = component$(({ project, clientId, clients, today, se
         label="Client"
         showLabel
         name="client"
-        disabled={!!original}
+        disabled={!!original || saving.value}
         value={client?.id ?? ""}
-        change$={(id) => {
-          selected.value = id;
-          schedule.value = undefined;
-        }}
+        change$={(id) => chooseClient(clients.find((c) => c.id === id))}
+        action$={original ? undefined : () => (adding.value = true)}
         options={[
           { id: "", label: "Personal · No client" },
           ...clients.map((c) => ({ id: c.id, label: c.currency ? `${c.name} · ${c.currency}` : c.name }))
         ]}
-      />
+      >
+        <Icon icon={Plus} /> Add client
+      </Select>
       {client?.address && <small class="project-address">{client.address}</small>}
       {client && (!original || !!original.rates.length) && (
         <BillableSwitch checked={billable.value} change$={(value) => (billable.value = value)} />
@@ -133,5 +154,34 @@ export const ProjectEditor = component$(({ project, clientId, clients, today, se
         {original ? "Save changes" : "Create project"}
       </button>
     </form>
+  );
+  return (
+    <div ref={region}>
+      {/* Keep the form mounted while adding a client so unsaved project fields survive both paths. */}
+      <div hidden={adding.value}>
+        <section class="card stack project-editor">
+          <SectionHeading level={1} title={original ? "Edit project" : "New project"}>
+            <button onClick$={cancel$}>Cancel</button>
+          </SectionHeading>
+          {form}
+        </section>
+      </div>
+      {adding.value && (
+        <div class="clients stack" key="add-client">
+          <SectionHeading level={1} title="New project" />
+          <ClientEditor
+            country={country}
+            defaultCurrency={w.profile?.currency ?? currency.options[0]}
+            send={send}
+            close$={(name) => {
+              // Client names are unique. A workspace refresh can reorder the list.
+              const created = name && props.w.clients.find((item) => item.name === name);
+              if (created) chooseClient(created);
+              adding.value = false;
+            }}
+          />
+        </div>
+      )}
+    </div>
   );
 });

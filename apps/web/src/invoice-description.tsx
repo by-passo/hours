@@ -6,13 +6,6 @@ type Field = Exclude<DescriptionPart, string>["field"];
 const labels: Record<Field, string> = { project: "Project", period: "Period", time: "Time", client: "Client" };
 const fields = Object.keys(labels) as Field[];
 
-export function descriptionText(parts: DescriptionPart[], values: Record<Field, string>) {
-  return parts
-    .map((part) => (typeof part === "string" ? part : values[part.field]))
-    .join("")
-    .trim();
-}
-
 function piece(field: Field) {
   const el = document.createElement("span");
   el.dataset.field = field;
@@ -80,9 +73,9 @@ function insert(editor: HTMLElement, node: Node, range?: Range) {
   editor.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
-type Props = { parts: DescriptionPart[]; text: string; change$: (parts: DescriptionPart[]) => void };
+type Props = { parts: DescriptionPart[]; text: string; reused: boolean; change$: (parts: DescriptionPart[]) => void };
 
-export const InvoiceDescription = component$(({ parts, text, change$ }: Props) => {
+export const InvoiceDescription = component$(({ parts, text, reused, change$ }: Props) => {
   const id = useId();
   const root = useSignal<HTMLElement>();
   const editor = useSignal<HTMLDivElement>();
@@ -218,7 +211,9 @@ export const InvoiceDescription = component$(({ parts, text, change$ }: Props) =
         <h2 id={id}>Public description</h2>
         <small data-invalid={text.length > 300}>{text.length}/300</small>
       </div>
+      {reused && <small>From this project’s last invoice. Check the wording and dates.</small>}
       <div
+        key="text"
         ref={editor}
         class="description-editor"
         role="textbox"

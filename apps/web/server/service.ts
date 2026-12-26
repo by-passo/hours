@@ -259,15 +259,19 @@ function apply(w: Workspace, c: Command, now: number) {
     case "create_client":
       return createClient(w, c.input);
     case "update_client": {
-      const current = find(w.clients, c.input.id, c.input.revision);
-      requireValid(current.currency === c.input.currency, "A client’s currency can’t be changed here.");
-      checkClientName(w, c.input.name, current);
+      const { enableBilling, ...profile } = c.input;
+      const current = find(w.clients, profile.id, profile.revision);
+      requireValid(
+        enableBilling ? !current.currency && profile.currency : current.currency === profile.currency,
+        "A client’s currency can’t be changed here."
+      );
+      checkClientName(w, profile.name, current);
       // Replace the profile so omitting an optional field removes its old value.
-      const address = c.input.billingAddress
-        ? formatBillingAddress(c.input.billingAddress, c.input.country)
-        : c.input.address;
+      const address = profile.billingAddress
+        ? formatBillingAddress(profile.billingAddress, profile.country)
+        : profile.address;
       requireValid(address.length <= 500, "The billing address must be 500 characters or fewer.");
-      const client = { ...c.input, address, revision: c.input.revision + 1 };
+      const client = { ...profile, address, revision: profile.revision + 1 };
       w.clients[w.clients.indexOf(current)] = client;
       setupChanged(w);
       return client;

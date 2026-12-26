@@ -92,15 +92,33 @@ async function watchTheme(page: Page) {
 
 try {
   await server.listen();
-  const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, colorScheme: "light" });
+  const page = await browser.newPage({
+    viewport: { width: 1280, height: 800 },
+    colorScheme: "light",
+    timezoneId: "America/Sao_Paulo",
+    locale: "en-US"
+  });
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "geolocation", {
+      get() {
+        throw new Error("Client creation must not request location access");
+      }
+    });
+  });
   page.setDefaultTimeout(5000);
   page.on("pageerror", (error) => errors.push(error.message));
-  await page.route("**/api/config", (route) => route.fulfill({ json: { clients: {} } }));
+  let requestCountry: string | undefined;
+  await page.route("**/api/config", (route) => route.fulfill({ json: { clients: {}, country: requestCountry } }));
   await page.route("**/api/member", async (route) => {
     const command = route.request().postDataJSON();
+    if (command.action === "create_client") {
+      w.clients.push({ ...command.input, id: crypto.randomUUID(), revision: 1 });
+    }
     if (command.action === "update_client") {
       const index = w.clients.findIndex((client) => client.id === command.input.id);
-      w.clients[index] = { ...command.input, revision: command.input.revision + 1 };
+      const { enableBilling, ...profile } = command.input;
+      if (!w.clients[index].currency && profile.currency) assert.equal(enableBilling, true);
+      w.clients[index] = { ...profile, revision: profile.revision + 1 };
     }
     if (command.action === "set_theme") w.theme = { mode: command.input.mode, revision: w.theme.revision + 1 };
     await route.fulfill({ json: w });
@@ -147,6 +165,7 @@ try {
   );
   const origin = server.resolvedUrls!.local[0];
   await page.goto(`${origin}clients`);
+  assert.equal(await page.title(), "[L] Passo Hours");
   const nav = page.getByRole("navigation", { name: "Workspace" });
   const clientsLink = nav.getByRole("button", { name: "Clients", exact: true });
   const reportsLink = nav.getByRole("button", { name: "Reports", exact: true });
@@ -166,7 +185,75 @@ try {
   assert.equal((await linkStyle("Clients")).weight, "650");
 
   const card = (name: string) => page.getByRole("region", { name, exact: true });
+  const newClient = page.getByRole("button", { name: "New client", exact: true });
+  const bill = page.getByRole("switch", { name: "Bill this client" });
+  const details = page.getByRole("group", { name: "Billing details" });
+  const name = page.getByLabel("Company or client name");
+  await newClient.click();
+  await name.fill("Community work");
+  assert(!(await bill.isChecked()));
+  assert(!(await details.isVisible()));
+  const switchColor = () => bill.evaluate((el) => getComputedStyle(el).backgroundColor);
+  const off = await switchColor();
+  await screenshot(page, "client-simple");
+  await bill.press("Space");
+  await details.getByRole("button", { name: "Country: Brazil" }).waitFor();
+  assert.notEqual(await switchColor(), off);
+  await details.getByLabel("Billing contact name").fill("Accounts payable");
+  await details.getByLabel("Billing email").fill("invalid");
+  await details.getByLabel("Street address").fill("Sample street");
+  await details.getByRole("button", { name: "Country: Brazil" }).click();
+  await page.getByRole("combobox", { name: "Search countries" }).fill("Portugal");
+  await page.getByRole("option", { name: "Portugal", exact: true }).click();
+  await bill.uncheck();
+  await bill.check();
+  await details.getByRole("button", { name: "Country: Portugal" }).waitFor();
+  assert.equal(await details.getByLabel("Billing email").inputValue(), "invalid");
+  await bill.uncheck();
+  await page.getByRole("button", { name: "Create client" }).click();
+  const community = card("Community work");
+  await community.getByText("Non-billable").waitFor();
+  assert.deepEqual(w.clients.at(-1), {
+    id: w.clients.at(-1)!.id,
+    revision: 1,
+    name: "Community work",
+    currency: null,
+    address: ""
+  });
+  assert.equal(await community.getByText("Add billing address").count(), 0);
+  await community.getByRole("button", { name: "Edit Community work" }).click();
+  await bill.check();
+  await details.getByRole("button", { name: "Country: Brazil" }).waitFor();
+  await details.getByRole("button", { name: "Country: Brazil" }).click();
+  await page.getByRole("option", { name: "Not set", exact: true }).click();
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await community.getByText("USD", { exact: true }).waitFor();
+  assert.equal(w.clients.at(-1)?.country, undefined);
+  requestCountry = "GB";
+  await page.reload();
+  await newClient.click();
+  await name.fill("Design studio");
+  await bill.check();
+  await details.getByRole("button", { name: "Country: United Kingdom" }).waitFor();
+  await details.getByLabel("Billing contact name").fill("Finance team");
+  await details.getByLabel("Billing email").fill("finance@example.test");
+  await screenshot(page, "client-billing");
+  await page.setViewportSize({ width: 360, height: 745 });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.locator("html[data-system-theme=dark]").waitFor();
+  await page.evaluate(() => document.activeViewTransition?.finished);
+  assert(await page.evaluate(() => document.body.scrollWidth <= innerWidth));
+  await screenshot(page, "client-billing-narrow");
+  await page.getByRole("button", { name: "Create client" }).click();
+  await card("Design studio").getByText("United Kingdom · USD").waitFor();
+  assert.equal(w.clients.at(-1)?.address, "");
+  assert.equal(w.clients.at(-1)?.contact, "Finance team");
+  assert.equal(w.clients.at(-1)?.email, "finance@example.test");
+  assert.deepEqual(w.clients.at(-1)?.methods, ["Manual instructions"]);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.emulateMedia({ colorScheme: "light" });
   await card("New client").getByRole("button", { name: "Add billing address" }).click();
+  await page.getByRole("button", { name: "Country: Select country" }).waitFor();
   const street = page.getByLabel("Street address", { exact: true });
   await street.waitFor();
   await street.pressSequentially("8160 S State St", { delay: 20 });
@@ -458,6 +545,7 @@ try {
   popup.on("pageerror", (error) => errors.push(error.message));
   await popup.emulateMedia({ colorScheme: "light" });
   await popup.goto(`chrome-extension://${id}/sidepanel.html`);
+  assert.equal(await popup.title(), mode === "chrome-mv3-dev" ? "[L] Passo Hours" : "Passo Hours");
   await popup.getByRole("button", { name: "Dark", exact: true }).waitFor();
   const manifest = await popup.evaluate(() =>
     (

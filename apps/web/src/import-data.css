@@ -28,14 +28,45 @@ button.import-ghost:enabled:is(:hover, :focus-visible) {
     width: 100%;
   }
 }
-.import-card {
-  width: min(585px, 100%);
-  margin-inline: auto;
-  padding: 28px 30px;
-  border: 1px solid var(--line);
-  border-radius: 22px;
-  background: var(--card);
-  box-shadow: 0 8px 34px #3c220007;
+body:has(.import-dialog[open]) {
+  overflow: hidden;
+}
+.import-dialog[open] {
+  --dialog-width: 585px;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}
+.import-dialog:has(.clockify-tree) {
+  --dialog-width: 740px;
+}
+.import-dialog > header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-bottom: 1px solid var(--line);
+  padding: 8px 12px 8px var(--dialog-padding);
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+.import-dialog > header button {
+  margin-left: auto;
+  display: grid;
+  place-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border-color: transparent;
+}
+.import-dialog-body {
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: var(--dialog-padding);
+}
+.import-dialog-body h1 {
+  scroll-margin-block: 60px;
 }
 .import-sources {
   display: flex;
@@ -90,10 +121,6 @@ button.import-ghost:enabled:is(:hover, :focus-visible) {
   background: var(--soft);
 }
 @media (max-width: 554px) {
-  .import-card {
-    padding: 17px;
-    border-radius: 16px;
-  }
   .import-sources h1 {
     font-size: 22px;
   }

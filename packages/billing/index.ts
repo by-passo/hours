@@ -9,6 +9,7 @@ import {
 } from "../contracts/index.ts";
 import { localDay } from "../tracking/index.ts";
 import { lineAmount } from "./amount.ts";
+import { descriptionText } from "./description.ts";
 import { checkDisplay } from "./presentation.ts";
 import { containsPortalLink, hasPaymentInstructions } from "./instructions.ts";
 
@@ -225,6 +226,23 @@ export function billing(w: Workspace, c: Command, now: number) {
     );
     w.counters[next.month] = next.sequence;
     invoice.number = next.number;
+    // Remember issuance order even for backdated invoices. A combined bill
+    // does not supply a description for any one of its projects.
+    const project = reserved[0].project;
+    if (reserved.every((entry) => entry.project === project)) {
+      const parts = invoice.descriptionParts;
+      const values = {
+        project: find(w.projects, project).name,
+        client: client.name,
+        from: invoice.from,
+        through: invoice.through,
+        seconds: invoice.lines.reduce((total, line) => total + line.seconds, 0)
+      };
+      // A legacy or stale template might not match what the owner reviewed.
+      const descriptions = (w.invoiceDescriptions ??= {});
+      descriptions[project] =
+        parts && descriptionText(parts, values) === invoice.description ? parts : [invoice.description];
+    }
     delete invoice.descriptionParts;
     delete invoice.issueDate;
     // Optional working copy fields may be hidden by the owner. Retain only

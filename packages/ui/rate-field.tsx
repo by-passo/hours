@@ -119,10 +119,11 @@ export function rateFrom(form: FormData) {
   return parseAmount(field(form, "price"), field(form, "currency"));
 }
 
-export function BillableSwitch({ checked, change$ }: { checked: boolean; change$: (next: boolean) => void }) {
+type SwitchProps = { label?: string; checked: boolean; change$: (next: boolean) => void };
+export function BillableSwitch({ label = "Billable by default", checked, change$ }: SwitchProps) {
   return (
     <label class="billing-switch">
-      <span>Billable by default</span>
+      <span>{label}</span>
       <input
         type="checkbox"
         role="switch"

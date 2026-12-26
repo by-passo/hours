@@ -42,9 +42,13 @@ function SetupPicker({
         const term = query.toLowerCase().trim();
         return term
           ? items.filter((item) => `${item.label} ${item.hint ?? ""}`.toLowerCase().includes(term))
-          : [add, ...items];
+          : label === "Client"
+            ? items
+            : [add, ...items];
       }}
       change$={change$}
+      addLabel="Add client"
+      add$={label === "Client" ? () => change$("") : undefined}
     />
   );
 }

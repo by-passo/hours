@@ -7,6 +7,8 @@ import { qwikClient } from "../packages/ui/build.ts";
 const workspace = {
   ...empty(),
   accountId: "choice-test",
+  grants: [],
+  activity: [],
   issuer: { name: "Example", prefix: "TEST", zone: "UTC" },
   clients: ["Acme", "Example"].map((name) => ({ id: crypto.randomUUID(), name, currency: "USD", address: "" }))
 };
@@ -73,8 +75,63 @@ try {
   await checkHover(clients, "All clients", ["Acme · USD", "Example · USD"]);
   await page.getByRole("combobox", { name: "Search clients" }).press("Enter");
   await button("Filter by client: Example · USD").waitFor();
+
+  const add = button("Add client");
+  await page.goto(`${base}settings/profile`);
+  await button("Edit setup").click();
+  await button("Continue").click();
+  await button("Skip these questions").click();
+  await button("Skip these questions").click();
+  await page.getByRole("radio", { name: "Yes, for a client" }).check();
+  await page
+    .locator(".setup-project > .setup-reveal")
+    .evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+  await button("Client: New client").click();
+  await page.getByRole("option", { name: /Acme/ }).click();
+  await button("Client: Acme").click();
+  await page.getByRole("combobox", { name: "Search clients" }).fill("Unknown");
+  await add.click();
+  await page.getByLabel("Client name", { exact: true }).waitFor();
+
+  const select = page.getByRole("combobox", { name: "Client", exact: true });
+  const list = page.getByRole("listbox", { name: "Client", exact: true });
+  workspace.clients = [];
+  await page.goto(`${base}projects`);
+  await button("New project").click();
+  await select.click();
+  await add.click();
+  await page.getByLabel("Company or client name").waitFor();
+  await button("Cancel").click();
+  assert.equal(await select.innerText(), "Personal · No client");
+
+  workspace.clients = Array.from({ length: 40 }, (_, i) => ({
+    id: crypto.randomUUID(),
+    name: `Customer ${i + 1}`,
+    currency: "USD",
+    address: ""
+  }));
+  await page.setViewportSize({ width: 390, height: 700 });
+  await page.goto(`${base}projects`);
+  await button("New project").click();
+  await select.click();
+  await list.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((anim) => anim.finished)));
+  assert(await list.evaluate((el) => el.scrollHeight > el.clientHeight));
+  await select.press("Home");
+  assert(await list.evaluate((el) => el.scrollTop === 0));
+  assert(await add.evaluate((el) => el.getBoundingClientRect().bottom <= innerHeight));
+  if (process.env.DELTA_SCRATCH_DIR)
+    await page.screenshot({ path: `${process.env.DELTA_SCRATCH_DIR}/project-select.png` });
+  await select.press("Tab");
+  assert(await add.evaluate((el) => el === document.activeElement));
+  await add.press("Escape");
+  await list.waitFor({ state: "hidden" });
+  assert.equal(await select.innerText(), "Customer 40 · USD");
+  await select.click();
+  await select.press("Tab");
+  await add.press("Tab");
+  await list.waitFor({ state: "hidden" });
   assert.deepEqual(errors, []);
-  console.log("Select and search picker: hover keeps the committed option and check in place until activation.");
+  console.log("Select and search picker: stable choices, keyboard and client actions passed.");
 } finally {
   await browser.close();
   await server.close();

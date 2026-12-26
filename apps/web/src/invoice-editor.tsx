@@ -11,6 +11,7 @@ import {
   type Workspace
 } from "../../../packages/contracts/index.ts";
 import { draftTotals, nextNumber } from "../../../packages/billing/index.ts";
+import { descriptionText } from "../../../packages/billing/description.ts";
 import { hasPaymentInstructions, containsPortalLink } from "../../../packages/billing/instructions.ts";
 import { commonSchedule, shift, type Period } from "../../../packages/billing/calendar.ts";
 import { duration, localDay } from "../../../packages/tracking/index.ts";
@@ -25,15 +26,14 @@ import {
   type DocumentEditor,
   type InvoiceDocumentModel
 } from "../../../packages/ui/invoice-document.tsx";
-import { available, startingRange, type WorkRow } from "./invoice-work.ts";
+import { available, defaultDescription, previousDescriptions, startingRange, type WorkRow } from "./invoice-work.ts";
 import { InvoicePeriods } from "./invoice-periods.tsx";
 import { documentLines } from "../../../packages/billing/presentation.ts";
 import { InvoiceDisplayControls, displaySelection, initialDisplay, type Details } from "./invoice-display.tsx";
 import { InvoiceDates } from "./invoice-dates.tsx";
 import { InvoiceAddress } from "./invoice-address.tsx";
 import { moveBlock, previewDrops } from "./invoice-layout.ts";
-import { InvoiceDescription, descriptionText } from "./invoice-description.tsx";
-import { periodLabel } from "./period-labels.ts";
+import { InvoiceDescription } from "./invoice-description.tsx";
 import { PerspectiveControls, WorkspaceHeader } from "./perspective-header.tsx";
 import { InvoiceDivider } from "./invoice-divider.tsx";
 import type { Member } from "./settings.tsx";
@@ -105,8 +105,11 @@ function loadDraft(
     invoice?.display?.rows.map(({ id, description, tags }) => [id, { description, tags }])
   );
   const customer = find(w.clients.filter(hasCurrency), client);
-  const parts: DescriptionPart[] =
-    invoice?.descriptionParts ?? (invoice ? [invoice.description] : [{ field: "project" }, " · ", { field: "period" }]);
+  // Undefined follows the project selection until the owner edits the text.
+  // Even an empty saved description or a deliberate deletion takes priority.
+  const parts: DescriptionPart[] | undefined = invoice
+    ? (invoice.descriptionParts ?? [invoice.description])
+    : undefined;
   const legacy = new Map<string, string>();
   for (const line of invoice?.lines ?? []) {
     if (line.description && line.description !== invoice?.description)
@@ -123,6 +126,7 @@ function loadDraft(
     order: invoice?.order ?? defaultOrder,
     due: invoice?.due ?? shift(today, customer.terms ?? 10),
     parts,
+    previous: invoice ? undefined : previousDescriptions(w, client),
     address: invoice?.address || customer.address,
     issuerDetails: invoice?.issuerDetails || w.billingProfile?.address || "",
     note: invoice?.note ?? "",
@@ -147,13 +151,18 @@ function prepareDraft(
   const visible = inRange(scoped.rows, edit);
   const selected = visible.filter((r) => edit.selected.has(r.entry.id));
   const totalSeconds = selected.reduce((sum, { entry }) => sum + entry.end! - entry.start, 0);
-  const description = descriptionText(edit.parts, {
+  const first = selected[0]?.entry.project;
+  const descriptionProject = edit.project || (first && selected.every((r) => r.entry.project === first) ? first : "");
+  const previous = edit.previous?.get(descriptionProject);
+  const parts = edit.parts ?? previous ?? defaultDescription;
+  const description = descriptionText(parts, {
     project:
       [...new Set(selected.map((r) => r.name))].join(", ") ||
       projects.find((p) => p.id === edit.project)?.name ||
       "Services",
-    period: periodLabel(edit),
-    time: duration(totalSeconds),
+    from: edit.from,
+    through: edit.through,
+    seconds: totalSeconds,
     client: customer.name
   });
   const input: InvoiceDraft = {
@@ -173,7 +182,7 @@ function prepareDraft(
     instructions: edit.instructions.trim(),
     instructionLanguage: edit.instructionLanguage,
     description,
-    descriptionParts: edit.parts.some((part) => typeof part !== "string") ? edit.parts : undefined,
+    descriptionParts: parts.some((part) => typeof part !== "string") ? parts : undefined,
     entries: selected.map(({ entry }) => ({ ...target(entry), description: edit.legacy.get(entry.id) }))
   };
   let amounts: ReturnType<typeof draftTotals> = { lines: [], total: 0 };
@@ -194,10 +203,23 @@ function prepareDraft(
   if (reviewLinks) input.checkLinks = true;
   if (containsPortalLink(input)) blocked = "Remove the private portal link before saving.";
   else if (description.length > 300) blocked = "Shorten the public description to 300 characters.";
-  else if (!edit.due) blocked = "Choose a due date under Payment.";
+  else if (!edit.due) blocked = "Choose a due date under Invoice dates.";
   else if (!blocked && !schemas.save_invoice_draft.safeParse(input).success)
     blocked = "Check all fields and select up to 500 sessions.";
-  return { edit, input, amounts, blocked, reviewLinks, selected, visible, scoped, totalSeconds };
+  return {
+    edit,
+    input,
+    amounts,
+    blocked,
+    reviewLinks,
+    selected,
+    visible,
+    scoped,
+    totalSeconds,
+    parts,
+    descriptionProject,
+    reused: !!previous && !edit.parts
+  };
 }
 
 const sections = [
@@ -345,7 +367,20 @@ export const InvoiceEditor = component$(
       )
     )!;
     const submission = useConstant(() => ({ key: "", operation: "" }));
-    const { edit, input, amounts, blocked, reviewLinks, selected, visible, scoped, totalSeconds } = state.value;
+    const {
+      edit,
+      input,
+      amounts,
+      blocked,
+      reviewLinks,
+      selected,
+      visible,
+      scoped,
+      totalSeconds,
+      parts,
+      descriptionProject,
+      reused
+    } = state.value;
     const description = input.description;
     const changedZone = zone !== w.issuer.zone;
     const changedIdentity = w.issuer.name !== snapshot.issuer.name || find(w.clients, client).name !== customer.name;
@@ -595,10 +630,63 @@ export const InvoiceEditor = component$(
                   <button onClick$={() => patch({ legacy: new Map() })}>Use public description for all work</button>
                 </div>
               )}
-              <InvoiceDescription parts={edit.parts} text={description} change$={(parts) => patch({ parts })} />
             </section>
-            <section class="invoice-form" key="payment" ref={paymentSection} aria-label="Payment">
-              <h2 class="invoice-section-heading">Payment</h2>
+            <section class="invoice-form" key="public" aria-label="Client-facing invoice details">
+              <InvoiceDescription
+                key={descriptionProject || "all"}
+                parts={parts}
+                text={description}
+                reused={reused}
+                change$={(parts) => patch({ parts })}
+              />
+              <section key="payment" ref={paymentSection} aria-label="Payment">
+                {!!customer.methods?.length && <small>Preferred methods: {customer.methods.join(", ")}</small>}
+                <PaymentInstructions
+                  links={edit.paymentLinks}
+                  icon$={icon$}
+                  update$={(paymentLinks, removed) =>
+                    patch({
+                      paymentLinks,
+                      instructionIndex:
+                        removed !== undefined && removed < edit.instructionIndex
+                          ? edit.instructionIndex - 1
+                          : edit.instructionIndex,
+                      reviewedTotal: reviewLinks ? edit.reviewedTotal : amounts.total
+                    })
+                  }
+                  client={customer}
+                  language={edit.instructionLanguage}
+                  text={edit.instructions}
+                  today={today}
+                  change$={(instructions, instructionLanguage) =>
+                    patch({
+                      instructions,
+                      instructionLanguage,
+                      reviewedTotal: reviewLinks ? edit.reviewedTotal : amounts.total
+                    })
+                  }
+                />
+                {reviewLinks && (
+                  <div class="row invoice-link-review">
+                    <span>The total changed. Replace any links for the previous amount.</span>
+                    <button onClick$={() => patch({ reviewedTotal: amounts.total })}>
+                      I checked the links for {money(amounts.total, customer.currency)}
+                    </button>
+                  </div>
+                )}
+                <small>
+                  These details appear on the invoice and in any active portal for this client. Never include passwords
+                  or private portal credentials.
+                </small>
+              </section>
+            </section>
+            <section class="invoice-form" key="dates" aria-label="Invoice dates">
+              <div class="row invoice-section-heading">
+                <h2>Invoice dates</h2>
+                <small>
+                  {customer.currency} · {zone}
+                </small>
+              </div>
               <InvoiceDates
                 today={today}
                 issueDate={edit.issueDate}
@@ -606,47 +694,6 @@ export const InvoiceEditor = component$(
                 terms={customer.terms ?? 10}
                 change$={(dates) => patch(dates)}
               />
-              <small>
-                {customer.currency} · {zone}
-                {!!customer.methods?.length && ` · Preferred methods: ${customer.methods.join(", ")}`}
-              </small>
-              <PaymentInstructions
-                links={edit.paymentLinks}
-                icon$={icon$}
-                update$={(paymentLinks, removed) =>
-                  patch({
-                    paymentLinks,
-                    instructionIndex:
-                      removed !== undefined && removed < edit.instructionIndex
-                        ? edit.instructionIndex - 1
-                        : edit.instructionIndex,
-                    reviewedTotal: reviewLinks ? edit.reviewedTotal : amounts.total
-                  })
-                }
-                client={customer}
-                language={edit.instructionLanguage}
-                text={edit.instructions}
-                today={today}
-                change$={(instructions, instructionLanguage) =>
-                  patch({
-                    instructions,
-                    instructionLanguage,
-                    reviewedTotal: reviewLinks ? edit.reviewedTotal : amounts.total
-                  })
-                }
-              />
-              {reviewLinks && (
-                <div class="row invoice-link-review">
-                  <span>The total changed. Replace any links for the previous amount.</span>
-                  <button onClick$={() => patch({ reviewedTotal: amounts.total })}>
-                    I checked the links for {money(amounts.total, customer.currency)}
-                  </button>
-                </div>
-              )}
-              <small>
-                These details appear on the invoice and in any active portal for this client. Never include passwords or
-                private portal credentials.
-              </small>
             </section>
           </div>
           <section class="invoice-live" aria-label="Live invoice preview" tabIndex={0}>

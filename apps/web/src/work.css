@@ -94,8 +94,12 @@
 /* On desktop let the toolbar and any open entry take their natural height.
    The grid gets the remaining space, even when the toolbar wraps. */
 @media screen and (width >= 735px) {
-  .shell > main:has(.work-calendar) {
+  .shell:has(.work-calendar) {
     height: 100dvh;
+    grid-template-rows: minmax(0, 1fr) auto;
+  }
+  .shell > main:has(.work-calendar) {
+    min-height: 0;
   }
   .work:has(.work-calendar) {
     display: grid;

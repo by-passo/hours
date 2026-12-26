@@ -164,7 +164,7 @@ try {
       return route.fulfill({ json: { ...w, savedDraft } });
     }
     if (body?.action === "create_client") {
-      w.clients.push({ ...body.input, id: "created-client", revision: 0 } as Workspace["clients"][number]);
+      w.clients.unshift({ ...body.input, id: crypto.randomUUID(), revision: 1 } as Workspace["clients"][number]);
     }
     if (body?.action === "create_project") {
       w.projects.push({
@@ -359,7 +359,7 @@ try {
   await button("Add project").click();
   await page.getByLabel("Project name").fill("Created project");
   const billable = page.getByRole("switch", { name: "Billable by default" });
-  if (await billable.isChecked()) await billable.click();
+  assert.equal(await billable.isChecked(), false);
   await button("Create project").click();
   await page.getByRole("heading", { name: "Reports", exact: true }).waitFor();
   await projectButton().filter({ hasText: "Created project" }).waitFor();
@@ -368,8 +368,40 @@ try {
   await chart.getByRole("button", { name: "Edit billing cycle: Off · Manual" }).waitFor();
   await button("New project").click();
   await page.getByRole("heading", { name: "New project", exact: true }).waitFor();
+  const projectName = page.getByLabel("Project name");
+  await projectName.fill("Unfinished project");
+  await page.getByLabel("Budget in hours").fill("18");
+  const clientSelect = page.getByRole("combobox", { name: "Client", exact: true });
+  const clientList = page.getByRole("listbox", { name: "Client", exact: true });
+  await clientSelect.click();
+  assert.equal(await clientList.getByRole("button").count(), 0);
+  await clientSelect.press("Tab");
+  assert(await addClient.evaluate((el) => el === document.activeElement));
+  await addClient.press("Shift+Tab");
+  assert(await clientSelect.evaluate((el) => el === document.activeElement));
+  await clientSelect.press("Tab");
+  await addClient.press("Enter");
+  assert.equal(await page.getByRole("switch", { name: "Bill this client" }).isChecked(), false);
+  await button("Cancel").click();
+  await clientSelect.filter({ hasText: "Created client" }).waitFor();
+  assert(await clientSelect.evaluate((el) => el === document.activeElement));
+  assert.equal(await projectName.inputValue(), "Unfinished project");
+  await clientSelect.click();
+  await addClient.click();
+  await page.getByLabel("Company or client name").fill("Client from project");
+  await page.getByRole("switch", { name: "Bill this client" }).check();
+  await button("Create client").click();
+  await clientSelect.filter({ hasText: "Client from project · USD" }).waitFor();
+  assert(await billable.isChecked());
+  assert.equal(await projectName.inputValue(), "Unfinished project");
+  assert.equal(await page.getByLabel("Budget in hours").inputValue(), "18");
+  assert.equal(await page.locator('input[name="client"]').inputValue(), w.clients[0].id);
   await button("Cancel").click();
   await page.getByRole("heading", { name: "Created project", exact: true }).waitFor();
+  await button("Edit project").click();
+  assert(await clientSelect.isDisabled());
+  assert.equal(await page.locator(".project-editor .picker-add").count(), 0);
+  await button("Cancel").click();
   await projectButton().click();
   await page.getByRole("option", { name: "All projects", exact: true }).click();
   await page

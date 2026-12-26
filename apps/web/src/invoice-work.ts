@@ -1,8 +1,45 @@
-import type { Entry, Invoice, Workspace } from "../../../packages/contracts/index.ts";
+import type { DescriptionPart, Entry, Invoice, Workspace } from "../../../packages/contracts/index.ts";
 import { periodOf, type Period, type Schedule } from "../../../packages/billing/calendar.ts";
 import { estimateWork } from "../../../packages/billing/index.ts";
-import { workByClient } from "./invoice-overview.ts";
-import { relativePeriod } from "./period-labels.ts";
+import { invoiceProjectLinks, workByClient } from "./invoice-overview.ts";
+import { periodLabel, relativePeriod } from "./period-labels.ts";
+
+export const defaultDescription: DescriptionPart[] = [{ field: "project" }, " · ", { field: "period" }];
+
+export function previousDescriptions(w: Workspace, client: string) {
+  const descriptions = new Map<string, DescriptionPart[]>();
+  const projects = invoiceProjectLinks(w.entries);
+  const latest = new Map<string, Invoice>();
+  const sequence = (number: string) => Number(number.split("-").at(-1)) || 0;
+  for (const invoice of w.invoices) {
+    if (invoice.client !== client || !invoice.number || !invoice.issued) continue;
+    const { linked, missing } = projects(invoice);
+    if (missing || linked.size !== 1) continue;
+    const [project] = linked;
+    const old = latest.get(project);
+    if (
+      !old ||
+      invoice.issued > old.issued! ||
+      (invoice.issued === old.issued && sequence(invoice.number) > sequence(old.number!))
+    ) {
+      latest.set(project, invoice);
+    }
+  }
+  for (const [project, invoice] of latest) {
+    let parts = w.invoiceDescriptions?.[project];
+    if (!parts) {
+      // Older issued invoices retained only the rendered text. Recover the
+      // original default only on an exact match, so its dates don't go stale.
+      const name = w.projects.find((item) => item.id === project)?.name;
+      const period = periodLabel(invoice);
+      parts =
+        name && period && invoice.description === `${name} · ${period}` ? defaultDescription : [invoice.description];
+    }
+    // An old payment link may have been pasted in the work text itself.
+    if (!parts.some((part) => typeof part === "string" && /https?:\/\//i.test(part))) descriptions.set(project, parts);
+  }
+  return descriptions;
+}
 
 export type WorkRow = {
   entry: Entry;

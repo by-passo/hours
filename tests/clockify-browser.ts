@@ -17,7 +17,12 @@ async function stagedRecords(page: Page, marker: string) {
         store.transaction.onabort = () => reject(store.transaction.error);
       });
       const serialized = JSON.stringify([keys.result, values.result], (_, v) => (v instanceof Set ? [...v] : v));
-      return { leaked: serialized.includes(secret), count: keys.result.length };
+      const view = values.result.find((record) => record.selected instanceof Set);
+      return {
+        leaked: serialized.includes(secret),
+        count: keys.result.length,
+        ...(view && { selected: view.selected.size })
+      };
     } finally {
       db.close();
     }
@@ -91,6 +96,8 @@ export async function checkClockify(page: Page, origin: string) {
     await route.continue();
   });
   await page.goto(`${origin}/import`);
+  const importsDialog = page.getByRole("dialog", { name: "Platform imports", exact: true });
+  await importsDialog.waitFor();
   const source = page.getByRole("button", { name: /^Clockify/ });
   await source.click();
   const key = page.getByLabel("Clockify API key", { exact: true });
@@ -101,6 +108,11 @@ export async function checkClockify(page: Page, origin: string) {
   await help.press("Enter");
   const guide = page.getByRole("dialog", { name: "How to get an API key" });
   const screenshot = guide.locator("figure img");
+  // The nested dialog is visible before Chromium starts its lazy image request.
+  await screenshot.scrollIntoViewIfNeeded();
+  await page.waitForFunction(
+    () => document.querySelector<HTMLImageElement>(".import-guide-dialog[open] img")?.naturalWidth
+  );
   await screenshot.evaluate((img: HTMLImageElement) => img.decode());
   assert.equal(await screenshot.evaluate((img: HTMLImageElement) => new URL(img.src).origin), origin);
   for (const name of ["Preferences → Advanced", "Open Advanced preferences"]) {
@@ -117,6 +129,7 @@ export async function checkClockify(page: Page, origin: string) {
   );
   await page.keyboard.press("Escape");
   await guide.waitFor({ state: "hidden" });
+  assert(await importsDialog.isVisible());
   assert(await help.evaluate((el) => document.activeElement === el));
   await key.fill(marker);
   await button("Back").click();
@@ -201,6 +214,8 @@ export async function checkClockify(page: Page, origin: string) {
   assert(await choices.first().isChecked());
   await choices.first().uncheck();
   await page.getByText(/1 entry selected · 02:00:00/).waitFor();
+  // Rendering the count can precede the IndexedDB commit. Verify the saved selection before reloading.
+  assert.equal((await stagedRecords(page, marker)).selected, 1);
   await page.reload();
   await page.getByText(/1 entry selected · 02:00:00/).waitFor();
   assert(!(await choices.first().isChecked()));
@@ -232,6 +247,10 @@ export async function checkClockify(page: Page, origin: string) {
   assert.deepEqual(await stagedRecords(page, marker), { leaked: false, count: 0 });
   await page.reload();
   await source.waitFor();
+  await importsDialog.getByRole("button", { name: "Close imports" }).click();
+  await importsDialog.waitFor({ state: "hidden" });
+  // Native close hides the dialog before the close event updates history.
+  await page.waitForURL(`${origin}/tracker`);
   assert.equal(imports, 1);
   assert.equal(leaked, false);
   console.log("Passed: masked key → mocked Clockify reads → expandable preview → confirmation → replay");
@@ -272,7 +291,9 @@ export async function checkClockify(page: Page, origin: string) {
       .getByRole("dialog", { name: "All weeks" })
       .getByRole("button", { name: new RegExp(`Jan ${Number(week)}\\D`) })
       .click();
-    await page.getByLabel("Public description", { exact: true }).fill(`Consulting week ${week}`);
+    const description = page.getByLabel("Public description", { exact: true });
+    if (week === "15") await description.filter({ hasText: "Consulting week 08" }).waitFor();
+    await description.fill(`Consulting week ${week}`);
     await button("Payment").click();
     if (week === "08") {
       await button("Edit bill to").click();
