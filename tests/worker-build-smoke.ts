@@ -201,12 +201,15 @@ try {
         }
       });
     });
-    await page.route(`${origin}/api/member`, (route) =>
-      route.fulfill({ json: { ...empty(), accountId: "owner", grants: [], activity: [] } })
-    );
+    let memberReads = 0;
+    await page.route(`${origin}/api/member`, (route) => {
+      if (++memberReads === 1) return route.fulfill({ status: 503 });
+      return route.fulfill({ json: { ...empty(), accountId: "owner", grants: [], activity: [] } });
+    });
     await google.tap();
     await page.getByRole("heading", { name: "Set up your issuer" }).waitFor();
     assert(exchanged);
+    assert.equal(memberReads, 2);
     assert.equal(page.url(), consent);
     // An active session must never redirect a policy reader into the workspace.
     await page.goto(`${origin}/privacy`);
@@ -227,9 +230,25 @@ try {
     await tracker.waitFor();
     assert.equal(page.url(), origin + "/");
     // An owner following a client bookmark must still see the portal, never the tracker.
-    await page.route(`${origin}/api/portal`, (route) => route.fulfill({ status: 401 }));
-    await page.goto(`${origin}/portal#invalid`);
+    let portalReads = 0;
+    await page.route(`${origin}/api/portal`, (route) => {
+      assert.deepEqual(route.request().postDataJSON(), {});
+      portalReads++;
+      if (portalReads === 1) return route.fulfill({ status: 503 });
+      if (portalReads === 2)
+        return route.fulfill({
+          json: { issuer: "Studio", client: "test", name: "Demo", currency: "USD", invoices: [] }
+        });
+      return route.fulfill({ status: 401 });
+    });
+    await page.goto(`${origin}/portal#synthetic`);
+    await page.getByText("Demo · Total due").waitFor();
+    assert.equal(portalReads, 2);
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
     await page.getByText("Portal unavailable.").waitFor();
+    assert.equal(portalReads, 3);
+    assert.equal(await page.getByText("Demo · Total due").count(), 0);
+    assert.equal(await page.evaluate(() => sessionStorage.getItem("portal")), null);
     assert.equal(page.url(), `${origin}/portal`);
     // Locally cached sessions can outlive server access. Offer sign-in again without a redirect loop.
     await page.route(`${origin}/api/member`, (route) => route.fulfill({ status: 401 }));

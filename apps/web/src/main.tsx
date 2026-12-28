@@ -10,7 +10,7 @@ import { applyTheme } from "../../../packages/ui/theme.ts";
 import { setAnalyticsConsent, trackAction } from "./analytics.ts";
 import { forgetGettingStarted, WorkspaceNotifications } from "./getting-started.tsx";
 import { FeatureWelcome, welcomeFor } from "./feature-welcome.tsx";
-import { AccessExpired, request } from "../../../packages/ui/request.ts";
+import { AccessExpired, readSnapshot, request } from "../../../packages/ui/request.ts";
 import { Projects, Tracking } from "./work.tsx";
 import { Invoices, type InvoiceScreen } from "./invoices.tsx";
 import { InvoiceAddress } from "./invoice-address.tsx";
@@ -558,7 +558,7 @@ async function boot() {
     await render(root, <Login />);
     return;
   }
-  let initial = await request<Member>("/api/member", session, {});
+  let initial = await readSnapshot<Member>("/api/member", session);
   if (sessionStorage.appearance && isNewWorkspace(initial) && initial.theme.revision === 0) {
     initial = await request<Member>("/api/member", session, {
       action: "set_theme",

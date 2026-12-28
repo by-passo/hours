@@ -1,6 +1,6 @@
 import postgres from "postgres";
 import { api, headers, type Config } from "./api.ts";
-import type { Database } from "./service.ts";
+import type { Database, Query } from "./service.ts";
 
 export interface SupabaseEnv {
   DATABASE_URL: string;
@@ -31,16 +31,21 @@ export async function supabaseApi(
         return { id, email };
       })
   };
-  const db: Database = async (fn) => {
+  const connect = async <T>(run: (sql: postgres.Sql) => Promise<T>) => {
     const sql = postgres(env.DATABASE_URL, { max: 1, prepare: false, ssl });
     try {
-      const result = await sql.begin(async (tx) => ({
-        value: await fn(async (text, args) => Array.from(await tx.unsafe(text, args ?? [])))
-      }));
-      return result.value;
+      return await run(sql);
     } finally {
       await sql.end();
     }
   };
-  return headers(req, await api(req, db, config));
+  const db: Database = (fn) =>
+    connect(async (sql) => {
+      const result = await sql.begin(async (tx) => ({
+        value: await fn(async (text, args) => Array.from(await tx.unsafe(text, args ?? [])))
+      }));
+      return result.value;
+    });
+  const statement: Query = (text, args) => connect(async (sql) => Array.from(await sql.unsafe(text, args ?? [])));
+  return headers(req, await api(req, db, config, statement));
 }

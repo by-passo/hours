@@ -3,7 +3,7 @@ import { portalData, progressScope, type PortalData } from "../../../packages/bi
 import { Appearance, type Theme } from "../../../packages/ui/appearance.tsx";
 import { now, type Send } from "../../../packages/ui/common.tsx";
 import { ArrowLeft, Copy, Icon, Lock } from "../../../packages/ui/icon.tsx";
-import { request, AccessExpired } from "../../../packages/ui/request.ts";
+import { readSnapshot, AccessExpired } from "../../../packages/ui/request.ts";
 import type { Grant, Member } from "./settings.tsx";
 import { PortalOverview } from "./portal-overview.tsx";
 import "./portal.css";
@@ -171,7 +171,7 @@ export const LivePortal = component$(() => {
       if (loading || stopped) return;
       loading = true;
       try {
-        const next = await request<PortalData>("/api/portal", sessionStorage.portal, {});
+        const next = await readSnapshot<PortalData>("/api/portal", sessionStorage.portal);
         if (stopped) return;
         last = new Date().toLocaleTimeString();
         data.value = next;

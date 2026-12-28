@@ -6,12 +6,13 @@ import {
   find,
   savedDraftTarget
 } from "../../../packages/contracts/index.ts";
-import { portalData, progressScope } from "../../../packages/billing/portal.ts";
+import { progressScope } from "../../../packages/billing/portal.ts";
 import { weekStart } from "../../../packages/billing/calendar.ts";
 import { challengePattern } from "../../../packages/contracts/extension.ts";
 import { digest } from "../../../packages/contracts/digest.ts";
 import { handleMcp, tools } from "../../../packages/mcp/index.ts";
 import { paymentIcon } from "./payment-icon.ts";
+import { readPortal } from "./portal.ts";
 import { deleteAccount, load, execute, type Database, type Query } from "./service.ts";
 
 export interface Config {
@@ -96,7 +97,8 @@ async function exchange(req: Request, db: Database, config: Config) {
 export async function api(
   req: Request & { cf?: { country?: string | null } },
   db: Database,
-  config: Config
+  config: Config,
+  statement: Query = (text, args) => db((q) => q(text, args))
 ): Promise<Response> {
   const { pathname: path } = new URL(req.url);
   const { origin } = config;
@@ -218,6 +220,10 @@ export async function api(
       path === "/api/portal" ? "portal" : path === "/api/extension" ? "extension" : path === "/mcp" ? "mcp" : null;
     if (!kind) return new Response(null, { status: 404 });
     const hash = await digest(token);
+    if (kind === "portal") {
+      const data = await readPortal(statement, hash, origin);
+      return data ? Response.json(data, { headers: { "Cache-Control": "no-store" } }) : unauthorized();
+    }
     return await db(async (q) => {
       if (kind === "extension" && body.action === "renew_extension") {
         const access = random();
@@ -250,14 +256,6 @@ export async function api(
       );
       if (!grant) return unauthorized();
       const allowed = grant.tools as string[];
-      if (kind === "portal") {
-        // Both the client and any shared work are fixed by the owner's grant,
-        // not by a request from the holder of the link.
-        return Response.json(
-          portalData(w, String(grant.label), Math.floor(Date.now() / 1000), allowed.includes(progressScope)),
-          { headers: { "Cache-Control": "no-store" } }
-        );
-      }
       const run = (name: string, input: unknown, operation: unknown) => {
         requireValid(allowed.includes(name), "Tool not permitted.");
         return execute(q, owner, String(grant.id), w, name, input, operation);
