@@ -2,10 +2,11 @@ import { readdir, readFile } from "node:fs/promises";
 import { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, expect, test } from "vite-plus/test";
 import { api } from "../apps/web/server/api.ts";
-import type { Database } from "../apps/web/server/service.ts";
+import type { Database, Query } from "../apps/web/server/service.ts";
 import { digest } from "../packages/contracts/digest.ts";
 import worker from "../apps/web/server/worker.ts";
 import { lineAmount } from "../packages/billing/index.ts";
+import { portalData } from "../packages/billing/portal.ts";
 import { empty } from "../packages/contracts/index.ts";
 import { exportWorkspace, readWorkspaceFile, restoreTarget } from "../packages/import/workspace.ts";
 
@@ -58,6 +59,83 @@ test("a local owner only grants member access; the deployed Worker still require
     ASSETS: { fetch: async () => new Response(null, { status: 404 }) }
   });
   expect(hosted.status).toBe(401);
+});
+
+test("portal refreshes read only the shared client snapshot, regardless of private archive size", async () => {
+  const owner = crypto.randomUUID();
+  const client = crypto.randomUUID();
+  const other = crypto.randomUUID();
+  const project = crypto.randomUUID();
+  const rate = crypto.randomUUID();
+  const w = empty();
+  w.clients.push(
+    { id: client, name: "Studio", currency: "USD", address: "" },
+    { id: other, name: "Unrelated client", currency: "USD", address: "" }
+  );
+  w.projects.push({
+    id: project,
+    client,
+    name: "Design",
+    color: "#eeeeee",
+    budget: null,
+    rates: [{ id: rate, name: "Rate", price: 3000 }]
+  });
+  w.entries.push({
+    id: crypto.randomUUID(),
+    project,
+    rate,
+    start: 100,
+    end: 3700,
+    billable: true,
+    memo: "Internal note",
+    revision: 1
+  });
+  const archive = Array.from({ length: 1000 }, (_, i) => ({ id: String(i), memo: "Archive only ".repeat(30) }));
+  await pg.query("insert into hours.workspaces values ($1,$2)", [
+    owner,
+    { ...w, clockify: { time: archive, invoices: [] } }
+  ]);
+  const refresh = async (token: string, progress: boolean) => {
+    // Check the database boundary as well as the HTTP response. Filtering in
+    // the Worker after parsing the archive still exhausts its CPU budget.
+    const reads: string[] = [];
+    const inspect: Query = async (sql, args) => {
+      const { rows } = await pg.query<Record<string, unknown>>(sql, args);
+      reads.push(JSON.stringify(rows));
+      return rows;
+    };
+    const response = await api(
+      new Request(origin + "/api/portal", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ client: other, progress: true })
+      }),
+      async () => {
+        throw new Error("Portal reads must not leave a transaction open in the Worker.");
+      },
+      config,
+      inspect
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toContain("no-store");
+    expect(await response.json()).toEqual(
+      JSON.parse(JSON.stringify(portalData(w, client, Math.floor(Date.now() / 1000), progress)))
+    );
+    expect(reads).toHaveLength(1);
+    expect(reads[0].length).toBeLessThan(2000);
+    expect(reads[0]).not.toMatch(/Archive only|Unrelated client|Internal note/);
+    if (!progress) expect(reads[0]).not.toContain("Design");
+  };
+  const first = await grant(owner, { kind: "portal", client });
+  await refresh(first, false);
+  await pg.query("update hours.grants set audience='https://other.example' where owner=$1", [owner]);
+  expect((await call("/api/portal", first, {})).status).toBe(401);
+  await pg.query("update hours.grants set audience=$2 where owner=$1", [owner, origin]);
+  const shared = await grant(owner, { kind: "portal", client, progress: true });
+  expect((await call("/api/portal", first, {})).status).toBe(401);
+  await refresh(shared, true);
+  await pg.query("update hours.grants set expires = now() where owner=$1", [owner]);
+  expect((await call("/api/portal", shared, {})).status).toBe(401);
 });
 
 test("round only after adding exact seconds", () => {
