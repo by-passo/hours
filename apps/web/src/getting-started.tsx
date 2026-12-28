@@ -1,9 +1,10 @@
 import { component$, useSignal, useTask$ } from "@qwik.dev/core";
-import type { Workspace } from "../../../packages/contracts/index.ts";
+import type { Client, Workspace } from "../../../packages/contracts/index.ts";
 import { setupGoals } from "../../../packages/contracts/onboarding.ts";
 import { ArrowRight, FileArrowUp, Icon } from "../../../packages/ui/icon.tsx";
 import type { Member } from "./settings.tsx";
 import type { Page } from "./workspace-nav.tsx";
+import { invoiceSetup, InvoiceSetupActions, type InvoiceSetup } from "./invoice-address.tsx";
 import { NotificationTray } from "./notification-tray.tsx";
 
 type GuidePage = "Clients" | "Projects" | "Timesheet" | "Invoices" | "Import";
@@ -18,7 +19,7 @@ export function forgetGettingStarted(account: string) {
   }
 }
 
-// Both the goal banner and the first invoice screen follow the same prerequisites.
+// Both the goal guide and the first invoice screen follow the same prerequisites.
 export function invoiceStep(w: Workspace) {
   if (!w.clients.length) return "client";
   const projects = w.projects.filter(
@@ -71,6 +72,8 @@ type Props = {
   w: Member;
   page: Page;
   hideGuide: boolean;
+  invoiceClient?: string;
+  editAddress$: (client?: Client) => void;
   navigate$: (page: Page) => void;
   openImport$: () => void;
   restored?: boolean;
@@ -86,14 +89,24 @@ export const WorkspaceNotifications = component$((props: Props) => {
       return false;
     }
   });
+  const setupDismissed = useSignal(false);
+  // A dismissal lasts for this view and client filter, including across polls.
+  useTask$(({ track }) => {
+    track(() => props.invoiceClient);
+    setupDismissed.value = false;
+  });
   // Keep the outgoing content in place for its short exit, including when
   // completing a step in another tab or navigating onto a welcome screen.
-  const current = useSignal<Guide | "restored">();
+  const current = useSignal<Guide | "restored" | InvoiceSetup>();
   const exiting = useSignal(false);
   useTask$(({ track, cleanup }) => {
     const next = track(() => {
       if (props.restored) return "restored";
       const w = props.w;
+      if (props.invoiceClient !== undefined) {
+        const setup = invoiceSetup(w, props.invoiceClient);
+        if (setup) return setupDismissed.value ? undefined : setup;
+      }
       if (props.hideGuide || dismissed.value) return;
       if (!w.projects.length && !w.clients.length && !w.invoices.length && !w.clockify) return;
       return gettingStarted(w);
@@ -107,9 +120,9 @@ export const WorkspaceNotifications = component$((props: Props) => {
       current.value = next;
     }
   });
-  const guide = current.value;
-  if (!guide) return null;
-  if (guide === "restored")
+  const notice = current.value;
+  if (!notice) return null;
+  if (notice === "restored")
     return (
       <NotificationTray
         key="restored"
@@ -121,11 +134,25 @@ export const WorkspaceNotifications = component$((props: Props) => {
         dismiss$={props.clearRestored$}
       />
     );
+  if ("missing" in notice)
+    return (
+      <NotificationTray
+        key="guidance"
+        label="Invoice setup"
+        title="Set up invoicing"
+        message={notice.message}
+        exiting={exiting.value}
+        dismiss$={() => (setupDismissed.value = true)}
+      >
+        <InvoiceSetupActions key="billing" setup={notice} edit$={props.editAddress$} />
+      </NotificationTray>
+    );
+  const guide = notice;
   const page = guide.page;
   const offerImport = !props.w.clockify?.batches.length && !props.w.invoices.length && !props.w.entries.length;
   return (
     <NotificationTray
-      key="guide"
+      key="guidance"
       label="Getting started"
       title={guide.title}
       message={guide.task}

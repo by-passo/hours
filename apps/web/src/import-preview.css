@@ -1,0 +1,232 @@
+.import-overview {
+  position: relative;
+  margin-block: 14px 10px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  overflow: clip;
+  color: var(--ink);
+  font-size: 13px;
+
+  /* One keyboard target covers the summary, including its totals. */
+  .import-tally {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    background: var(--panel-alt);
+    padding: 6px 15px;
+    font-weight: 560;
+    border-bottom: 1px solid var(--line);
+  }
+  .import-tally button {
+    background: none;
+    border: 0;
+    padding-inline: 0;
+    color: var(--accent);
+    font-weight: 650;
+    flex: none;
+    gap: 4px;
+  }
+  .import-tally button::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+  }
+  .import-tally button:focus-visible {
+    outline: none;
+  }
+  &:has(button:enabled:hover, button:focus-visible) {
+    border-color: var(--accent);
+  }
+  &:has(button:focus-visible) {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  &:has(button:enabled:hover) .import-tally {
+    background: var(--soft);
+  }
+  table {
+    border-spacing: 0;
+    width: 100%;
+    table-layout: fixed;
+  }
+  th,
+  td {
+    font-weight: 540;
+    text-align: right;
+    padding: 10px 15px;
+    border-bottom: 1px solid var(--line);
+  }
+  th:first-child {
+    text-align: left;
+    width: 42%;
+  }
+  th:nth-child(2) {
+    width: 22%;
+  }
+  thead th {
+    font-size: 12px;
+    color: var(--muted);
+    font-weight: 480;
+    padding-block: 8px;
+  }
+  .ph {
+    color: var(--accent);
+  }
+  tbody .ph {
+    margin-right: 5px;
+  }
+  tbody tr:last-child > * {
+    border-bottom: 0;
+  }
+}
+.import-totals {
+  margin: 0;
+  padding: 14px 15px;
+  background: var(--soft);
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex: none;
+  gap: 12px;
+  font-size: 12px;
+  color: var(--muted);
+
+  > div {
+    flex: 1;
+    min-width: 0;
+  }
+  > div + div {
+    border-left: 1px solid var(--control-edge);
+    padding-inline-start: 16px;
+    flex-grow: 1.3;
+  }
+  dd {
+    margin: 3px 0 0;
+    font-weight: 650;
+    font-size: 14px;
+    color: var(--ink);
+  }
+  > div:nth-child(2) dd {
+    color: var(--accent);
+  }
+}
+:root:has(.import-details:modal, .import-overlaps:modal) {
+  overflow: hidden;
+}
+dialog.import-details {
+  --dialog-width: 940px;
+  container-type: inline-size;
+  padding: 0;
+  height: min(790px, 90dvh);
+  overflow: hidden;
+  scrollbar-gutter: auto;
+  overscroll-behavior: contain;
+  &[open] {
+    display: flex;
+    flex-direction: column;
+  }
+  header {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 16px 20px;
+    border-bottom: 1px solid var(--line);
+  }
+  header button.primary {
+    color: var(--on);
+    min-width: 76px;
+    padding: 9px 14px;
+  }
+  .import-tree {
+    margin: 0;
+    max-height: none;
+    border: 0;
+    border-radius: 0;
+    flex: 1;
+    overscroll-behavior: contain;
+  }
+  .import-marked {
+    border: 0;
+    border-radius: 0;
+    border-top: 1px solid var(--line);
+    color: var(--accent);
+    font-size: 12px;
+  }
+}
+.clockify .import-end:has(> small) {
+  justify-content: space-between;
+  gap: 14px;
+
+  > small {
+    flex: 1 1 240px;
+    margin-top: 0;
+  }
+}
+@container (width < 520px) {
+  .import-overview {
+    .import-tally {
+      padding: 6px 10px;
+      font-size: 12px;
+      flex-wrap: wrap;
+      gap: 0 8px;
+    }
+    th,
+    td {
+      padding: 8px;
+      font-size: 12px;
+    }
+    th:first-child {
+      width: 37%;
+    }
+    th:nth-child(2) {
+      width: 26%;
+    }
+    tbody .ph {
+      display: none;
+    }
+  }
+  .import-totals {
+    display: grid;
+    gap: 4px;
+    padding: 10px;
+    > div:nth-child(n) {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      align-items: baseline;
+      gap: 0 8px;
+      border: none;
+      padding: 0;
+    }
+    dd {
+      margin: 0;
+      font-size: 13px;
+      grid-column: 2;
+      text-align: right;
+    }
+  }
+  .import-details header {
+    padding: 12px;
+  }
+}
+@media (max-width: 550px), (max-height: 480px) {
+  dialog.import-details,
+  dialog.import-overlaps {
+    width: 100%;
+    height: 100dvh;
+    max-width: none;
+    max-height: none;
+    border: none;
+    border-radius: 0;
+  }
+}
+@media (max-height: 400px) {
+  dialog.import-details {
+    overflow: auto;
+    .import-tree {
+      min-height: 140px;
+    }
+  }
+}

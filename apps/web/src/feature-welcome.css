@@ -37,24 +37,15 @@
   min-height: 42px;
   padding-inline: 17px;
 }
-.feature-welcome .invoice-setup {
-  flex-direction: column;
-  width: min(100%, 430px);
-  padding: 22px 0 0;
-  margin: 32px 0 0;
-  background: transparent;
-  border: 0;
-  border-top: 1px solid var(--line);
-  border-radius: 0;
-  gap: 14px;
+/* Keep the actions clear of the setup tray even on short screens.
+   The illustration stays put when the reminder is dismissed. */
+.feature-welcome[data-feature="Invoices"] {
+  padding-bottom: max(10vh, 100px);
 }
-.feature-welcome .setup-address-actions {
-  justify-content: center;
-  max-width: 100%;
-}
-.feature-welcome .address-dialog {
-  text-align: start;
-  text-wrap: wrap;
+@media (width < 735px) {
+  .feature-welcome[data-feature="Invoices"] {
+    padding-bottom: calc(132px + env(safe-area-inset-bottom));
+  }
 }
 @media (width < 440px) {
   .welcome-actions {

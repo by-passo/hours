@@ -2,13 +2,12 @@ import { component$, Fragment, useSignal, type Signal } from "@qwik.dev/core";
 import type { Invoice } from "../../../packages/contracts/index.ts";
 import { duration } from "../../../packages/tracking/index.ts";
 import { money } from "../../../packages/ui/common.tsx";
-import { CaretLeft, CaretRight, Clock, Icon, Lock, Plus } from "../../../packages/ui/icon.tsx";
+import { CaretLeft, CaretRight, Clock, FileText, Icon, Lock, Plus } from "../../../packages/ui/icon.tsx";
+import type { Member } from "./settings.tsx";
 import { ImportButton } from "./import-data.tsx";
 import { EmptyState, SegmentedTabs, StatusPill } from "../../../packages/ui/primitives.tsx";
 import { Tooltip } from "../../../packages/ui/tooltip.tsx";
 import { Select } from "../../../packages/ui/select.tsx";
-import { InvoiceSetup } from "./invoice-address.tsx";
-import type { Send } from "../../../packages/ui/common.tsx";
 import { PerspectiveHeader, type PerspectiveProps } from "./perspective-header.tsx";
 import { allPerspective } from "./perspective.ts";
 import {
@@ -193,7 +192,8 @@ function friendlyDate(date: string, today: string) {
 
 const pageSize = 6;
 type DashboardProps = PerspectiveProps & {
-  send: Send;
+  w: Member;
+  invoicePdf$: (sourceId: string) => Promise<string>;
   today: string;
   filters: Signal<InvoiceFilters>;
   available: ReturnType<typeof availableWork>;
@@ -201,6 +201,46 @@ type DashboardProps = PerspectiveProps & {
   create$: () => void;
   open$: (invoice: Invoice, action?: "fix" | "payment") => void;
 };
+
+const InvoiceDownload = component$(
+  ({ sourceId, number, invoicePdf$ }: Pick<DashboardProps, "invoicePdf$"> & { sourceId: string; number: string }) => {
+    const loading = useSignal(false);
+    const failed = useSignal(false);
+    return (
+      <div>
+        <button
+          class="invoice-next"
+          disabled={loading.value}
+          onClick$={async () => {
+            if (loading.value) return;
+            loading.value = true;
+            failed.value = false;
+            try {
+              const raw = atob(await invoicePdf$(sourceId));
+              const bytes = Uint8Array.from(raw, (char) => char.charCodeAt(0));
+              const link = document.createElement("a");
+              link.download = `invoice-${number.replace(/[^a-zA-Z0-9_-]+/g, "-").slice(0, 100)}.pdf`;
+              link.href = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
+              try {
+                link.click();
+              } finally {
+                URL.revokeObjectURL(link.href);
+              }
+            } catch {
+              failed.value = true;
+            } finally {
+              loading.value = false;
+            }
+          }}
+        >
+          <Icon icon={FileText} size={16} />
+          {loading.value ? "Downloading…" : "Download PDF"}
+        </button>
+        {failed.value && <small role="alert">Couldn’t download this PDF. Please try again.</small>}
+      </div>
+    );
+  }
+);
 
 export const InvoiceDashboard = component$((props: DashboardProps) => {
   const { w, today, filters, available, openImport$, create$, open$, changePerspective$ } = props;
@@ -234,7 +274,6 @@ export const InvoiceDashboard = component$((props: DashboardProps) => {
           New invoice
         </button>
       </PerspectiveHeader>
-      <InvoiceSetup w={w} client={client} send={props.send} />
       {project && (
         <p class="invoice-perspective-note">
           Showing whole invoices that include this project; they may also include other projects.
@@ -284,6 +323,7 @@ export const InvoiceDashboard = component$((props: DashboardProps) => {
             const issuedLabel = date ? fullDate.format(new Date(date)) : undefined;
             const exact = exactDate.value === key;
             const archive = "kind" in i;
+            const pdf = archive && i.sourceId && w.invoicePdfIds?.includes(i.sourceId) ? i.sourceId : undefined;
             const details = archive && expanded.value === key;
             const linked =
               details && w.clockify && clockifyBills(w.clockify).find((bill) => bill.invoice === i)?.seconds;
@@ -326,7 +366,7 @@ export const InvoiceDashboard = component$((props: DashboardProps) => {
                       <span>{id}</span>
                       <Icon icon={CaretRight} size={14} />
                     </button>
-                    {archive && <small>Historical</small>}
+                    {archive && <small>{pdf ? "Historical · PDF" : "Historical"}</small>}
                     {!archive && !i.number && <small>{draftTitle || "Untitled draft"}</small>}
                     {!archive && i.from && i.through && (
                       <small>
@@ -367,13 +407,16 @@ export const InvoiceDashboard = component$((props: DashboardProps) => {
                 {details && (
                   <tr class="invoice-original">
                     <td colSpan={6}>
-                      <strong>Original status: {i.status}</strong> · {i.issued} · {money(i.total, i.currency)}{" "}
-                      {i.currency} total
-                      {` · ${money(i.balance, i.currency)} remaining`}
-                      {linked ? ` · ${duration(linked)} linked` : ""}
-                      <small>
-                        Read-only snapshot. This invoice is private and doesn’t affect the client’s balance.
-                      </small>
+                      <div class="row">
+                        <div>
+                          <strong>Original status: {i.status}</strong> · {i.issued} · {money(i.total, i.currency)}{" "}
+                          {i.currency} total
+                          {` · ${money(i.balance, i.currency)} remaining`}
+                          {linked ? ` · ${duration(linked)} linked` : ""}
+                          <small>This private copy doesn’t affect the client’s balance.</small>
+                        </div>
+                        {pdf && <InvoiceDownload sourceId={pdf} number={id} invoicePdf$={props.invoicePdf$} />}
+                      </div>
                     </td>
                   </tr>
                 )}
@@ -403,7 +446,7 @@ export const InvoiceDashboard = component$((props: DashboardProps) => {
               description={
                 available.count
                   ? "Choose New invoice to review billable work by period. Drafts stay private until you issue them."
-                  : "Track billable sessions or review held hours to get started."
+                  : "Track billable time to create your first invoice."
               }
             />
           )}

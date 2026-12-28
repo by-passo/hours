@@ -18,6 +18,13 @@ export async function checkWorkspaceRestore(page: Page, origin: string, readCode
   const exported = JSON.parse(buffer.toString());
   assert.equal(exported.version, 1);
   assert.equal(exported.workspace.invoices.length, 3);
+  assert.equal(exported.workspace.clockify.time.length, 13);
+  assert.deepEqual(
+    exported.workspace.clockify.time
+      .filter((r: { confirmed: boolean }) => r.confirmed)
+      .map((r: { sourceId: string }) => r.sourceId),
+    ["entry-08", "entry-15"]
+  );
   assert(!/accountEmail|accountId|"grants"|"activity"/.test(buffer.toString()));
   await button("Sign out").click();
   await page.getByRole("link", { name: "Sign in" }).click();
@@ -54,7 +61,7 @@ export async function checkWorkspaceRestore(page: Page, origin: string, readCode
   await file.setInputFiles(upload);
   await dialog.getByText("Passo studio").waitFor();
   await dialog.getByText("3 / 0", { exact: true }).waitFor();
-  await dialog.getByText("5 entries · 1 invoice", { exact: true }).waitFor();
+  await dialog.getByText("13 entries · 1 invoice", { exact: true }).waitFor();
   await dialog.getByText(recipient).waitFor();
   for (const width of [320, 1100]) {
     await page.setViewportSize({ width, height: 760 });

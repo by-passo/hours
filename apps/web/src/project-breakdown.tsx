@@ -7,20 +7,10 @@ import { CaretDown, CaretRight, Icon } from "../../../packages/ui/icon.tsx";
 import { EmptyState, StatusPill } from "../../../packages/ui/primitives.tsx";
 import { invoiceStatus } from "./invoice-dashboard.tsx";
 import { issuesInPeriod, projectGroups, type ProjectPeriod, type ProjectWork } from "./project-work.ts";
-import { periodLabel } from "./period-labels.ts";
+import { rangeLabel, timeLabel } from "./period-labels.ts";
 
 export type ProjectTab = "tasks" | "team" | "invoices";
 export type OpenInvoices = (clientId: string, invoiceId?: string, projectId?: string) => void;
-
-export const rangeLabel = (first: ProjectPeriod, today: string, last = first) =>
-  periodLabel({ from: first.from, through: last.through > today ? today : last.through });
-
-export function timeLabel(seconds: number) {
-  const hours = Math.floor(seconds / 3600);
-  const minutes = Math.floor(seconds / 60) % 60;
-  if (!hours && !minutes) return seconds ? `${seconds}s` : "0h";
-  return [hours && `${hours}h`, minutes && `${minutes}m`].filter(Boolean).join(" ");
-}
 
 function sessionStatus(entry: Entry, invoices: Invoice[]) {
   if (entry.end === null) return <StatusPill label="Running" tone="info" />;
@@ -146,7 +136,7 @@ export function ProjectBreakdown(props: BreakdownProps) {
     <table class="project-table">
       <thead>
         <tr>
-          <th scope="col">{team ? "Team member" : "Task / description"}</th>
+          <th scope="col">{team ? "Team member" : "Task"}</th>
           <th scope="col">Sessions</th>
           <th scope="col">Spent</th>
           <th scope="col">Billable</th>

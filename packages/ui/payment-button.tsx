@@ -19,12 +19,22 @@ export function paymentLabel(link: PaymentLink, pt = false) {
   return (pt ? "Pagar com " : "Pay with ") + link.provider;
 }
 
+export function ProviderIcon({ link }: { link: Pick<PaymentLink, "icon" | "provider"> }) {
+  return (
+    <span class="provider-icon" aria-hidden="true">
+      {link.icon ? (
+        <img draggable={false} width={18} height={18} alt="" src={link.icon} />
+      ) : (
+        link.provider.slice(0, 1).toUpperCase()
+      )}
+    </span>
+  );
+}
+
 export function PaymentButton({ link, pt, preview }: { link: PaymentLink; pt?: boolean; preview?: boolean }) {
   const content = (
     <>
-      <span class="provider-icon" aria-hidden="true">
-        {link.icon ? <img width={18} height={18} alt="" src={link.icon} /> : link.provider.slice(0, 1).toUpperCase()}
-      </span>
+      <ProviderIcon link={link} />
       {paymentLabel(link, pt)}
       <Icon icon={ArrowSquareOut} size={15} />
     </>

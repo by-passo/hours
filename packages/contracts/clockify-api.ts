@@ -1,7 +1,8 @@
 import { z } from "zod";
 
-// Project only fields used by the importer. In particular, never stage addresses,
-// cost rates, membership lists, invoice notes or payment instructions.
+// Project only fields used by the importer. Never stage addresses, cost rates,
+// membership lists, invoice notes or payment instructions from the JSON data.
+// Separately requested PDF exports may contain these details and stay private.
 const id = z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/);
 const name = z.string().trim().min(1).max(300);
 const named = { id, name };

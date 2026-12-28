@@ -53,6 +53,8 @@ test("a report link alone is not a payment option and future issues must wait fo
     ]
   };
   expect(draftAction(draft, "Office", "2026-12-24")).toBe("Set payment");
+  draft.paymentLinks!.push({ ...draft.paymentLinks![0], kind: "payment", hidden: true });
+  expect(draftAction(draft, "Office", "2026-12-24")).toBe("Set payment");
   draft.instructions = "Transfer";
   expect(draftAction(draft, "Office", "2026-12-24")).toBe("Review issue date");
   expect(draftAction(draft, "Office", "2026-12-25")).toBeUndefined();

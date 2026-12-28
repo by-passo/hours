@@ -10,7 +10,8 @@ const localAssets: Plugin = {
     const licenses = {
       "Bricolage-Grotesque-OFL": new URL(import.meta.resolve("@fontsource-variable/bricolage-grotesque/LICENSE")),
       "Phosphor-Icons-MIT": new URL("../LICENSE", import.meta.resolve("@phosphor-icons/core")),
-      "TZDB-MIT": new URL("LICENSE", import.meta.resolve("@vvo/tzdb/package.json"))
+      "TZDB-MIT": new URL("LICENSE", import.meta.resolve("@vvo/tzdb/package.json")),
+      "tldts-MIT": new URL("LICENSE", import.meta.resolve("tldts/package.json"))
     };
     for (const [name, url] of Object.entries(licenses)) {
       this.emitFile({ type: "asset", fileName: `licenses/${name}.txt`, source: readFileSync(url) });

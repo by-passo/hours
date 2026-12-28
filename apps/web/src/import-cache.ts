@@ -5,7 +5,9 @@ import type {
   ClockifySource
 } from "../../../packages/import/clockify-api.ts";
 
-export type ImportView = { selected: Set<string>; expanded: Set<string> };
+import type { Decisions } from "./import-review.ts";
+
+export type ImportView = { selected: Set<string>; expanded: Set<string>; decisions?: Decisions };
 export type ImportDraft = {
   id: string;
   savedAt: number;

@@ -1,16 +1,14 @@
 import { component$, useConstant, useSignal, useVisibleTask$ } from "@qwik.dev/core";
 import { currency, type Client, type Currency, type Workspace } from "../../../packages/contracts/index.ts";
-import { commonSchedule, periodOf } from "../../../packages/billing/calendar.ts";
-import { estimateWork } from "../../../packages/billing/index.ts";
 import { field, formHandler, money, now, type Send } from "../../../packages/ui/common.tsx";
-import { ArrowUpRight, CaretRight, Icon, Pencil, Plus } from "../../../packages/ui/icon.tsx";
+import { ArrowUpRight, Icon, Pencil, Plus } from "../../../packages/ui/icon.tsx";
 import { ProjectChip, SectionHeading } from "../../../packages/ui/primitives.tsx";
 import { BillableSwitch, CurrencyPicker } from "../../../packages/ui/rate-field.tsx";
 import { Select } from "../../../packages/ui/select.tsx";
 import { deviceZone } from "../../../packages/ui/time-zones.ts";
 import { Tooltip } from "../../../packages/ui/tooltip.tsx";
-import { workByClient } from "./invoice-overview.ts";
-import { periodUnit } from "./period-labels.ts";
+import { clientRows } from "./client-activity.ts";
+import { ClientChart } from "./client-chart.tsx";
 import { BillingAddressFields, readAddress } from "./billing-address.tsx";
 import { suggestedCountry } from "./countries.ts";
 import "./clients.css";
@@ -26,29 +24,6 @@ type Props = {
   initialNew?: boolean;
   cancelNew$?: () => void;
 };
-
-export function clientBalances(w: Workspace, at: number) {
-  const totals = new Map<string, { currency: Currency; unbilled: number; outstanding: number; label: string }>();
-  const work = workByClient(w);
-  const date = new Intl.DateTimeFormat("sv-SE", { timeZone: w.issuer.zone });
-  const today = date.format(at * 1000);
-  for (const { id, currency } of w.clients) {
-    if (!currency) continue;
-    const schedule = commonSchedule(w.projects.filter((p) => p.client === id && p.rates.length));
-    const from = schedule && periodOf(today, schedule).from;
-    const sessions = work.get(id) ?? [];
-    const { amount: unbilled } = estimateWork(
-      from ? sessions.filter(({ entry }) => date.format(entry.start * 1000) >= from) : sessions
-    );
-    const label = schedule ? `Unbilled this ${periodUnit(schedule.cycle)}` : "Unbilled · all time";
-    totals.set(id, { currency, unbilled, outstanding: 0, label });
-  }
-  for (const invoice of w.invoices) {
-    const total = totals.get(invoice.client);
-    if (invoice.number && invoice.issued && total?.currency === invoice.currency) total.outstanding += invoice.balance;
-  }
-  return totals;
-}
 
 function initials(name: string) {
   const words = name.trim().split(/\s+/, 2);
@@ -309,86 +284,86 @@ export const Clients = component$(
         </div>
       );
     }
-    const totals = clientBalances(w, now());
+    const at = now();
     return (
       <div class="clients stack" ref={region}>
-        <SectionHeading title="Clients" level={1} subtitle="Billing details, projects and private portals.">
+        <SectionHeading title="Clients" level={1} subtitle="Time, billing and projects by client.">
           <button class="primary" onClick$={() => (editing.value = {})}>
             <Icon icon={Plus} size={14} /> New client
           </button>
         </SectionHeading>
-        <div class="client-grid">
-          {w.clients.map((client) => {
+        <div class="client-list">
+          {clientRows(w, at).map((row) => {
+            const { client, projects, balance: total } = row;
             const { id, name, country, terms, methods } = client;
-            const total = totals.get(id);
-            const projects = w.projects.filter((p) => p.client === id);
             const preferences = [
               client.language,
               terms !== undefined && (terms === 0 ? "Due on the issue date" : `Due ${terms} days after issue`),
               methods?.join(", ") || "Set methods per invoice"
             ];
             return (
-              <section class="card client-card" key={id} data-client={id} aria-label={name}>
-                <header class="client-identity">
-                  <b aria-hidden="true">{initials(name)}</b>
-                  <div>
-                    <h2>{name}</h2>
-                    <small>{[country, client.currency ?? "Non-billable"].filter(Boolean).join(" · ")}</small>
-                  </div>
-                  <Tooltip
-                    class="client-edit"
-                    tip="Edit client"
-                    aria-label={`Edit ${name}`}
-                    onClick$={() => (editing.value = { client })}
-                  >
-                    <Icon icon={Pencil} />
-                  </Tooltip>
-                </header>
-                {total && (
-                  <dl class="client-balances">
+              <section class="client-row" key={id} data-client={id} aria-label={name}>
+                <div class="client-summary">
+                  <header class="client-identity">
+                    <b aria-hidden="true">{initials(name)}</b>
                     <div>
-                      <dt>Outstanding</dt>
-                      <dd>{money(total.outstanding, total.currency)}</dd>
+                      <h2>{name}</h2>
+                      <small>{[country, client.currency ?? "Non-billable"].filter(Boolean).join(" · ")}</small>
                     </div>
-                    <div>
-                      <dt>{total.label}</dt>
-                      <dd>{money(total.unbilled, total.currency)}</dd>
+                    <Tooltip
+                      class="client-edit"
+                      tip="Edit client"
+                      aria-label={`Edit ${name}`}
+                      onClick$={() => (editing.value = { client })}
+                    >
+                      <Icon icon={Pencil} />
+                    </Tooltip>
+                  </header>
+                  {total && (
+                    <dl class="client-balances">
+                      <div>
+                        <dt>Outstanding</dt>
+                        <dd>{money(total.outstanding, total.currency)}</dd>
+                      </div>
+                      <div>
+                        <dt>{total.label}</dt>
+                        <dd>{money(total.unbilled, total.currency)}</dd>
+                      </div>
+                    </dl>
+                  )}
+                  {client.currency && (
+                    <div class="client-contact">
+                      {client.contact && <strong>{client.contact}</strong>}
+                      {client.email && <span>{client.email}</span>}
+                      {client.address ? (
+                        <span class="client-address">{client.address}</span>
+                      ) : (
+                        <button onClick$={() => (editing.value = { client, address: true })}>
+                          Add billing address
+                        </button>
+                      )}
+                      <span>{preferences.filter(Boolean).join(" · ")}</span>
                     </div>
-                  </dl>
-                )}
-                {client.currency && (
-                  <div class="client-contact">
-                    {client.contact && <strong>{client.contact}</strong>}
-                    {client.email && <span>{client.email}</span>}
-                    {client.address ? (
-                      <span class="client-address">{client.address}</span>
-                    ) : (
-                      <button onClick$={() => (editing.value = { client, address: true })}>Add billing address</button>
-                    )}
-                    <span>{preferences.filter(Boolean).join(" · ")}</span>
-                  </div>
-                )}
-                <div class="row client-projects">
-                  <h3>Projects</h3>
-                  <button onClick$={() => newProject$(id)}>
-                    <Icon icon={Plus} size={13} /> Project
-                  </button>
-                </div>
-                <div>
-                  {!projects.length && <small>No projects yet</small>}
-                  {projects.map((project) => (
-                    <button class="client-project" key={project.id} onClick$={() => project$(project.id)}>
-                      <ProjectChip project={project} />
-                      <Icon icon={CaretRight} size={14} />
+                  )}
+                  <div class="client-projects" role="group" aria-label="Projects">
+                    {!projects.length && <small>No projects yet</small>}
+                    {projects.map((project) => (
+                      <button class="client-project" key={project.id} onClick$={() => project$(project.id)}>
+                        <ProjectChip project={project} />
+                      </button>
+                    ))}
+                    <button class="client-add-project" onClick$={() => newProject$(id)}>
+                      <Icon icon={Plus} size={13} /> Project
                     </button>
-                  ))}
+                  </div>
+                  <footer class="client-buttons">
+                    <button onClick$={() => invoices$(id)}>Invoices</button>
+                    <button class="primary" onClick$={() => preview$(id)}>
+                      Preview portal <Icon icon={ArrowUpRight} />
+                    </button>
+                  </footer>
                 </div>
-                <footer class="client-buttons">
-                  <button onClick$={() => invoices$(id)}>Invoices</button>
-                  <button class="primary" onClick$={() => preview$(id)}>
-                    Preview portal <Icon icon={ArrowUpRight} />
-                  </button>
-                </footer>
+                <ClientChart row={row} at={at} zone={w.issuer.zone} />
               </section>
             );
           })}

@@ -57,8 +57,8 @@ export const ClientPortal = component$(({ w, client, grant, send, close$ }: Prev
             Include project names, weekly hours and work in progress
           </label>
           <small>
-            Preview changes below. {active && "The current link won’t change until you replace it. "}No private memos,
-            costs or drafts are shared.
+            Preview changes below. {active && "The current link won’t change until you replace it. "}Only task text
+            included on issued invoices is shared. Costs and drafts stay private.
           </small>
           {link.value && active && (
             <div class="row">

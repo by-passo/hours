@@ -1,10 +1,7 @@
 import { component$ } from "@qwik.dev/core";
 import type { Workspace } from "../../../packages/contracts/index.ts";
-import { reviewable } from "../../../packages/import/archive.ts";
-import type { Send } from "../../../packages/ui/common.tsx";
 import { ArrowRight, FileArrowUp, Icon, Plus } from "../../../packages/ui/icon.tsx";
 import { invoiceStep } from "./getting-started.tsx";
-import { InvoiceSetup } from "./invoice-address.tsx";
 import type { Page } from "./workspace-nav.tsx";
 import type { PerspectiveProps } from "./perspective-header.tsx";
 import { WelcomeArt } from "./welcome-art.tsx";
@@ -36,12 +33,7 @@ export function welcomeFor(w: Workspace, page: Page): Welcome | undefined {
       action: "New client"
     };
   if (page === "Invoices") {
-    if (
-      w.invoices.length ||
-      w.clockify?.invoices.length ||
-      w.clockify?.time.some((row) => !row.confirmed && reviewable(row))
-    )
-      return;
+    if (w.invoices.length || w.clockify?.invoices.length) return;
     const step = invoiceStep(w);
     if (step === "draft") return;
     return {
@@ -72,36 +64,32 @@ export function welcomeFor(w: Workspace, page: Page): Welcome | undefined {
   }
 }
 
-type Props = PerspectiveProps & {
+type Props = Pick<PerspectiveProps, "addProject$" | "addClient$"> & {
   welcome: Welcome;
-  send: Send;
   navigate$: (page: Page) => void;
   openImport$: () => void;
 };
 
-export const FeatureWelcome = component$(
-  ({ welcome, w, send, perspective, addProject$, addClient$, navigate$, openImport$ }: Props) => {
-    const { feature, title, description, action } = welcome;
-    const start = {
-      "New project": addProject$,
-      "New client": addClient$,
-      "Open timesheet": () => navigate$("Timesheet")
-    };
-    return (
-      <section class="feature-welcome" aria-labelledby="welcome-title">
-        <WelcomeArt feature={feature} />
-        <h1 id="welcome-title">{title}</h1>
-        <p>{description}</p>
-        <div class="welcome-actions">
-          <button class="primary" onClick$={start[action]}>
-            <Icon icon={action === "Open timesheet" ? ArrowRight : Plus} /> {action}
-          </button>
-          <button aria-haspopup="dialog" onClick$={openImport$}>
-            <Icon icon={FileArrowUp} size={18} /> Import from Clockify
-          </button>
-        </div>
-        {feature === "Invoices" && <InvoiceSetup w={w} client={perspective.value.client} send={send} />}
-      </section>
-    );
-  }
-);
+export const FeatureWelcome = component$(({ welcome, addProject$, addClient$, navigate$, openImport$ }: Props) => {
+  const { feature, title, description, action } = welcome;
+  const start = {
+    "New project": addProject$,
+    "New client": addClient$,
+    "Open timesheet": () => navigate$("Timesheet")
+  };
+  return (
+    <section class="feature-welcome" data-feature={feature} aria-labelledby="welcome-title">
+      <WelcomeArt feature={feature} />
+      <h1 id="welcome-title">{title}</h1>
+      <p>{description}</p>
+      <div class="welcome-actions">
+        <button class="primary" onClick$={start[action]}>
+          <Icon icon={action === "Open timesheet" ? ArrowRight : Plus} /> {action}
+        </button>
+        <button aria-haspopup="dialog" onClick$={openImport$}>
+          <Icon icon={FileArrowUp} size={18} /> Import from Clockify
+        </button>
+      </div>
+    </section>
+  );
+});

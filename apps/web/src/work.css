@@ -12,15 +12,6 @@
   font-weight: 675;
   line-height: 1.35;
 }
-.work .ui-tabs {
-  gap: 2px;
-  border: 1px solid var(--line);
-}
-.work .ui-tabs button[aria-pressed="true"] {
-  box-shadow:
-    0 1px 4px #2c180020,
-    inset 0 0 0 1px #2b19030c;
-}
 .work-surface {
   background: var(--card);
   border: 1px solid var(--line);
@@ -668,14 +659,8 @@
   .work .ui-heading {
     gap: 6px;
   }
-  .work .ui-heading .ui-actions,
-  .work .ui-tabs[data-variant="segmented"] {
+  .work .ui-heading .ui-actions {
     width: fit-content;
-  }
-  .work .ui-tabs[data-variant="segmented"] button {
-    flex: none;
-    padding-inline: 6px;
-    font-size: 12px;
   }
   .work-row {
     flex-wrap: wrap;

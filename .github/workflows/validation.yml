@@ -75,6 +75,7 @@ jobs:
           node tests/onboarding-browser.ts
           node tests/otp-email-browser.ts
           node tests/invoice-period-browser.ts
+          node tests/clients-browser.ts
           node tests/client-editor-browser.ts
       - name: Check invoice boundary against local Postgres
         run: node tests/invoice-period-postgres.ts

@@ -48,25 +48,27 @@ export const NotificationTray = component$((props: Props) => {
       onFocusIn$={() => (paused.value = true)}
       onFocusOut$={() => (paused.value = false)}
     >
-      <div class="notification-content" role="status" aria-atomic="true">
-        <div class="notification-text">
-          <strong>{title}</strong>
-          <span>{message}</span>
+      <div class="notification-bar">
+        <div class="notification-content" role="status" aria-atomic="true">
+          <div class="notification-text">
+            <strong>{title}</strong>
+            <span>{message}</span>
+          </div>
+          {progress && (
+            <progress
+              max={progress.total}
+              value={progress.completed}
+              aria-label={`${progress.completed} of ${progress.total} steps complete`}
+            />
+          )}
         </div>
-        {progress && (
-          <progress
-            max={progress.total}
-            value={progress.completed}
-            aria-label={`${progress.completed} of ${progress.total} steps complete`}
-          />
-        )}
+        <div class="notification-actions">
+          <Slot />
+        </div>
+        <button class="notification-dismiss" aria-label={`Dismiss ${label.toLowerCase()}`} onClick$={props.dismiss$}>
+          <Icon icon={X} />
+        </button>
       </div>
-      <div class="notification-actions">
-        <Slot />
-      </div>
-      <button class="notification-dismiss" aria-label={`Dismiss ${label.toLowerCase()}`} onClick$={props.dismiss$}>
-        <Icon icon={X} />
-      </button>
     </section>
   );
 });

@@ -73,7 +73,7 @@ test("tracking guidance waits for completed time and never appears for old works
   expect(gettingStarted(w)).toBeUndefined();
 });
 
-test("the import step ends after a batch and the invoice welcome never hides held hours or history", () => {
+test("history-only time leaves invoice guidance available and imported invoices open the dashboard", () => {
   const w = empty();
   w.profile = { name: "Studio", context: { goal: "importing" } };
   expect(gettingStarted(w)?.page).toBe("Import");
@@ -102,7 +102,7 @@ test("the import step ends after a batch and the invoice welcome never hides hel
     ]
   };
   expect(gettingStarted(w)).toBeUndefined();
-  expect(welcomeFor(w, "Invoices")).toBeUndefined();
+  expect(welcomeFor(w, "Invoices")?.action).toBe("New client");
   w.clockify.time = [];
   w.clockify.invoices.push({
     ...source,

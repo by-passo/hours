@@ -9,35 +9,51 @@ export function invoiceLink(text: string) {
   return !url.username && !url.password && !hasPortalCredential(url.href);
 }
 
-const field = z.enum(["project", "task", "description", "tags", "date", "user"]);
+export const invoiceFields = ["project", "task", "date", "user"] as const;
+const field = z.enum(invoiceFields);
 export type InvoiceField = z.infer<typeof field>;
+function fieldOrder<const T extends readonly [string, ...string[]]>(fields: T) {
+  return z
+    .array(z.strictObject({ field: z.enum(fields), visible: z.boolean() }))
+    .length(fields.length)
+    .refine((items) => new Set(items.map((item) => item.field)).size === items.length);
+}
+
+// Price and elapsed time always come from the original reservations.
+const row = z.strictObject({
+  id: z.uuid(),
+  seconds: z.int().positive(),
+  label: z.string().trim().max(1500),
+  // An optional invoice-only override of Task, never a second column.
+  description: z.string().trim().max(500).optional()
+});
+const layout = z.strictObject({
+  mode: z.enum(["single", "detailed", "grouped"]),
+  primary: field,
+  secondary: field.optional(),
+  fields: fieldOrder(invoiceFields),
+  rows: z.array(row).max(500)
+});
+export type InvoiceDisplay = z.infer<typeof layout>;
+
+// Accept both previous layouts unchanged for saved workspaces and replay
+// digests. Only the draft editor converts them to the current layout.
+const taggedLayout = layout.extend({
+  fields: fieldOrder([...invoiceFields, "tags"]),
+  rows: z.array(row.extend({ tags: z.string().trim().max(160).optional() })).max(500)
+});
+const legacyLayout = taggedLayout.extend({
+  primary: z.enum(["project", "user", "date"]),
+  secondary: z.enum([...invoiceFields, "description"]).optional(),
+  fields: fieldOrder([...invoiceFields, "tags", "description"])
+});
 export const invoiceDisplay = z
-  .strictObject({
-    mode: z.enum(["single", "detailed", "grouped"]),
-    primary: z.enum(["project", "user", "date"]),
-    secondary: field.exclude(["tags"]).optional(),
-    fields: z
-      .array(z.strictObject({ field, visible: z.boolean() }))
-      .length(field.options.length)
-      .refine((items) => new Set(items.map((item) => item.field)).size === items.length),
-    // Only reviewed wording crosses the editor boundary. Price and elapsed
-    // time always come from the original reservations.
-    rows: z
-      .array(
-        z.strictObject({
-          id: z.uuid(),
-          seconds: z.int().positive(),
-          label: z.string().trim().max(1500),
-          description: z.string().trim().max(300).optional(),
-          tags: z.string().trim().max(160).optional()
-        })
-      )
-      .max(500)
-  })
+  .union([layout, taggedLayout, legacyLayout])
   .refine((value) => value.primary !== value.secondary);
-export type InvoiceDisplay = z.infer<typeof invoiceDisplay>;
 
 export const paymentLink = z.strictObject({
+  // Draft-only. Absence keeps previously reviewed links enabled.
+  hidden: z.literal(true).optional(),
   kind: z.enum(["payment", "pix", "invoices", "time"]),
   provider: z.string().trim().min(1).max(60),
   url: z.string().trim().max(2048).refine(invoiceLink),

@@ -1,0 +1,64 @@
+/* Match the named print page's 16 mm margins. A single column per row
+   lets the browser break long paragraphs as well as variable-height rows. */
+.invoice-sheets {
+  display: none;
+}
+@media screen {
+  .invoice-preview {
+    position: relative;
+    isolation: isolate;
+    container-type: inline-size;
+    row-gap: var(--paper-gap);
+  }
+  .invoice-editor .invoice-live .invoice-paper {
+    padding: calc(100cqi * 16 / 210);
+    font-size: calc(100cqi * 10.5 * 25.4 / 72 / 210);
+  }
+  @supports (column-height: 1px) and (column-wrap: wrap) {
+    .invoice-editor .invoice-live .invoice-paper {
+      column-count: 1;
+      column-height: calc(100cqi * 265 / 210);
+      column-fill: auto;
+      column-wrap: wrap;
+      row-gap: calc(100cqi * 32 / 210 + var(--paper-gap));
+      background: transparent;
+      border: 0;
+      box-shadow: none;
+      orphans: 3;
+      widows: 3;
+    }
+    /* A nonbreaking table header repeats on continuation sheets. */
+    .invoice-preview :is(header, dl, thead, tr, .invoice-total, .paper-note-region, .paper-payment) {
+      break-inside: avoid;
+    }
+    .invoice-preview :is(thead, tbody tr:last-child, table, h3, .invoice-public) {
+      break-after: avoid;
+    }
+    .invoice-sheets {
+      position: absolute;
+      inset: 0;
+      z-index: -1;
+      display: grid;
+      grid-auto-rows: 1fr;
+      gap: var(--paper-gap);
+      pointer-events: none;
+    }
+    .invoice-sheet {
+      display: flex;
+      align-items: end;
+      justify-content: end;
+      padding: 0 calc(100cqi * 16 / 210) 3cqi;
+      border: 1px solid var(--line);
+      border-radius: 3px;
+      box-shadow: 0 3px 16px #341f050a;
+      background: var(--card);
+      color: var(--muted);
+      font-size: 1.5cqi;
+    }
+    .invoice-preview:has(.invoice-paper:not([data-editable])) .invoice-sheet {
+      background: white;
+      color: #5b5249;
+      border-color: #e4dfd7;
+    }
+  }
+}

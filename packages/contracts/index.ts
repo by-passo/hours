@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { billingAddress } from "./address.ts";
 import { invoiceDisplay, paymentLink, documentOrder } from "./invoice.ts";
+import { invoicePdf, maxImportBase64 } from "./invoice-pdf.ts";
 import { onboardingContext } from "./onboarding.ts";
 
 const text = z.string().trim().min(1).max(300);
@@ -9,6 +10,8 @@ const amount = z.int().positive().max(1_000_000_000);
 const time = z.int().min(0).max(253402300799);
 const target = { id, revision: z.int().positive() };
 export const savedDraftTarget = z.object(target);
+// Task is the time entry's description. Keep the existing memo key across
+// tracking commands, stored entries, exports and operation replays.
 const work = { project: id, rate: id.nullable(), memo: z.string().trim().max(500), billable: z.boolean() };
 const rate = { name: text, price: amount };
 export const currency = z.enum(["USD", "BRL", "EUR", "GBP"]);
@@ -28,7 +31,9 @@ const importedTime = z.strictObject({
   ...project,
   kind: z.literal("time"),
   memo: work.memo,
+  // Original Clockify metadata, kept for source review and duplicate checks.
   task: text.optional(),
+  unresolvedTaskId: text.optional(),
   person: text.optional(),
   invoiceNumber: text.optional(),
   start: time.optional(),
@@ -64,7 +69,8 @@ export const clockifyRow = z
   );
 export type ClockifyAccount = z.infer<typeof clockifyAccount>;
 export type ImportRow = z.infer<typeof clockifyRow>;
-export type ClockifyTime = z.infer<typeof importedTime>;
+export type ImportTime = z.infer<typeof importedTime>;
+export type ClockifyTime = ImportTime;
 const count = z.int().nonnegative();
 const archivedTime = importedTime.extend({ ...target, batch: id });
 const clockifyHistory = z.strictObject({
@@ -133,7 +139,7 @@ export const instructionLimit = 4000;
 // Editable pieces stay private. Public documents use the reviewed plain text.
 const descriptionPart = z.union([
   z.string().max(300),
-  z.strictObject({ field: z.enum(["project", "period", "client", "time"]) })
+  z.strictObject({ field: z.enum(["project", "period", "client", "time"]), visible: z.boolean().optional() })
 ]);
 export type DescriptionPart = z.infer<typeof descriptionPart>;
 const descriptionParts = z.array(descriptionPart).max(300);
@@ -154,11 +160,24 @@ const commands = {
     currency: currency.nullable(),
     enableBilling: z.literal(true).optional()
   }),
-  import_clockify: z.strictObject({
-    source: text,
-    account: clockifyAccount,
-    rows: z.array(clockifyRow).min(1).max(clockifyBatchLimit)
-  }),
+  import_clockify: z
+    .strictObject({
+      source: text,
+      account: clockifyAccount,
+      rows: z.array(clockifyRow).max(clockifyBatchLimit),
+      pdfs: z.array(invoicePdf).max(clockifyBatchLimit).optional(),
+      reviewedOverlaps: z.array(text).max(clockifyBatchLimit).optional(),
+      joinedOverlaps: z
+        .array(z.tuple([text, text]))
+        .max(clockifyBatchLimit / 2)
+        .optional()
+    })
+    .refine(
+      ({ rows, pdfs = [] }) =>
+        (rows.length > 0 || pdfs.length > 0) &&
+        new Set(pdfs.map((file) => file.sourceId)).size === pdfs.length &&
+        pdfs.reduce((size, file) => size + file.data.length, 0) <= maxImportBase64
+    ),
   confirm_unbilled: z.strictObject({ entries: z.array(z.strictObject(target)).min(1).max(500) }),
   create_project: z.strictObject({
     client: id.nullable(),

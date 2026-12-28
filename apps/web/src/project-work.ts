@@ -1,6 +1,7 @@
 import { lineAmount } from "../../../packages/billing/index.ts";
 import { chartPeriods, projectSchedule } from "../../../packages/billing/calendar.ts";
 import { find, type Entry, type Invoice, type Project } from "../../../packages/contracts/index.ts";
+import { taskText } from "../../../packages/tracking/index.ts";
 
 type PeriodRow = { entry: Entry; start: number; seconds: number };
 
@@ -17,10 +18,10 @@ function value(prices: Map<number, number>) {
 }
 
 export function projectGroups(project: Project, rows: PeriodRow[], team: boolean) {
-  // Memos are display groups, not persistent tasks. Keep every session ID.
+  // Group by the task text while keeping every session ID.
   const groups = new Map<string, PeriodRow[]>();
   for (const row of rows) {
-    const title = team ? "Workspace owner" : row.entry.memo.trim();
+    const title = team ? "Workspace owner" : taskText(row.entry);
     const group = groups.get(title) ?? [];
     group.push(row);
     groups.set(title, group);

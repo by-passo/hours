@@ -120,9 +120,6 @@
   border-radius: 15px;
   background: var(--card);
 }
-.project-toolbar .ui-tabs button[aria-pressed="true"] {
-  box-shadow: 0 1px 4px #2518081c;
-}
 .project-range {
   display: flex;
   gap: 4px;

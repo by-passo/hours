@@ -1,8 +1,7 @@
 import { requireValid, type Invoice } from "../contracts/index.ts";
-import type { InvoiceDisplay } from "../contracts/invoice.ts";
 import { lineAmount } from "./amount.ts";
 
-export function checkDisplay(display: InvoiceDisplay | undefined, selected: Map<string, { seconds: number }>) {
+export function checkDisplay(display: Invoice["display"], selected: Map<string, { seconds: number }>) {
   if (!display) return;
   const ids = new Set(display.rows.map((row) => row.id));
   requireValid(
@@ -16,6 +15,13 @@ export function checkDisplay(display: InvoiceDisplay | undefined, selected: Map<
 }
 
 export type PublicLine = { description: string; seconds: number; price: number; amount: number; prices?: number[] };
+
+// The portal Tasks list and the document must both use the reviewed caption,
+// including any custom wording retained from an older billing line.
+export function lineCaption(invoice: Pick<Invoice, "description" | "display">, line?: string, label?: string) {
+  if (!invoice.display || invoice.display.mode === "single" || !label) return line ?? invoice.description;
+  return line && line !== invoice.description ? `${label} · ${line}` : label;
+}
 
 // Keep billing lines intact for reservations, reporting and restore. A new
 // layout only redistributes each already-rounded line across the printed rows.
@@ -39,9 +45,7 @@ export function documentLines(invoice: Pick<Invoice, "lines" | "description" | "
     const previous = running.get(source) ?? 0;
     const amount = lineAmount(previous + seconds, price) - lineAmount(previous, price);
     running.set(source, previous + seconds);
-    const custom = source.description && source.description !== description ? source.description : "";
-    const label =
-      display.mode === "single" ? (source.description ?? description) : [row.label, custom].filter(Boolean).join(" · ");
+    const label = lineCaption(invoice, source.description, row.label);
     const key = display.mode === "detailed" ? row.id : label;
     const group = groups.get(key) ?? { description: label, price, seconds: 0, amount: 0 };
     group.seconds += seconds;

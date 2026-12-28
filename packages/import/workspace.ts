@@ -15,7 +15,8 @@ import { lineAmount } from "../billing/index.ts";
 import { checkDisplay } from "../billing/presentation.ts";
 import { containsPortalLink, hasPaymentInstructions, hasPortalCredential } from "../billing/instructions.ts";
 import { checkedZone } from "../tracking/index.ts";
-import { reviewable } from "./archive.ts";
+import { fillImportedTasks } from "./archive.ts";
+import { reviewable } from "./overlaps.ts";
 
 export const maxWorkspaceBytes = 8 * 1024 * 1024;
 const invalidFile = "Choose an intact Passo Hours workspace JSON export.";
@@ -249,6 +250,7 @@ export function restoreWorkspace(w: Workspace, { file, target }: RestoreInput, n
   checkWorkspaceSize(new TextEncoder().encode(JSON.stringify(file)).length);
   const data = file.workspace;
   checkWorkspace(data, now);
+  fillImportedTasks(data);
   // Invalidate any setup and appearance editors left open on this account.
   Object.assign(w, data, {
     profile: data.profile,

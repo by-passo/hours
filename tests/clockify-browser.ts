@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import type { Page } from "playwright";
 
 async function stagedRecords(page: Page, marker: string) {
@@ -50,8 +51,14 @@ export async function checkClockify(page: Page, origin: string) {
     "workspaces/source/projects": [{ id: "p", name: "Design", clientId: "client", hourlyRate }],
     "workspaces/source/user/owner/time-entries": [
       log("01", 1, "Private old task"),
-      log("08", 1, "Private task one"),
-      log("15", 2, "Private task two"),
+      log("08", 1, "Private research"),
+      log("15", 2, "Private research"),
+      {
+        ...log("08", 2, "Alternative"),
+        id: "alternative",
+        timeInterval: { start: "2024-01-08T09:59:28Z", end: "2024-01-08T11:59:28Z" }
+      },
+      ...Array.from({ length: 7 }, (_, i) => ({ ...log(String(20 + i), 1, "Recurring work"), billable: false })),
       log("18", 1, "First overlap"),
       { ...log("18", 2, "Second overlap"), id: "second-overlap" }
     ],
@@ -74,6 +81,8 @@ export async function checkClockify(page: Page, origin: string) {
   };
   let invalid = true;
   let imports = 0;
+  let exports = 0;
+  const pdf = Buffer.from(`%PDF-1.7\n%\x80\xff invoice copy\n%${"a".repeat(8192)}\n%%EOF\n`, "latin1");
   let leaked = false;
   let projects = 0;
   let resume!: () => void;
@@ -87,6 +96,11 @@ export async function checkClockify(page: Page, origin: string) {
       assert(!url.href.includes(marker));
       if (url.pathname.endsWith("/projects")) projects++;
       if (url.pathname.endsWith("/time-entries")) await paused;
+      if (url.pathname.endsWith("/invoices/bill/export")) {
+        assert.equal(url.searchParams.get("userLocale"), "en");
+        exports++;
+        return route.fulfill({ contentType: "application/pdf", body: pdf });
+      }
       const response = data[url.pathname.slice("/api/v1/".length)];
       assert(response);
       return route.fulfill({ status: invalid ? 401 : 200, json: invalid ? { message: marker } : response });
@@ -138,6 +152,7 @@ export async function checkClockify(page: Page, origin: string) {
   const region = page.getByRole("combobox", { name: "Clockify data region" });
   assert(!(await region.isVisible()));
   await page.getByText("Advanced", { exact: true }).click();
+  assert.equal(await page.getByRole("combobox", { name: "Invoice PDFs" }).innerText(), "Include available PDFs");
   assert.equal(await region.innerText(), "Automatic");
   await region.press("Enter");
   const list = page.getByRole("listbox", { name: "Clockify data region" });
@@ -175,26 +190,104 @@ export async function checkClockify(page: Page, origin: string) {
   assert.equal(await key.inputValue(), "");
   await key.fill(marker);
   await button("Resume import").click();
-  const table = page.getByRole("table", { name: "Clockify records by client" });
-  await table.waitFor();
+  const overview = page.locator(".import-overview");
+  const summary = page.getByRole("table", { name: "Import summary" });
+  await summary.waitFor();
+  await page.getByText(/1 invoice PDF ready to save/).waitFor();
   assert.equal(projects, 1);
   assert.equal(imports, 0);
   assert.equal(await key.count(), 0);
   assert(!(await page.evaluate((value) => JSON.stringify([localStorage, sessionStorage]).includes(value), marker)));
   assert.equal((await stagedRecords(page, marker)).leaked, false);
-  assert.equal(await table.getByText("Private old task").count(), 0);
+  assert.equal(await overview.getByRole("checkbox").count(), 0);
+  assert.equal(await overview.getByText("Private old task").count(), 0);
+  assert.equal(await page.getByText("Compare by client").count(), 0);
+  await overview.getByText("To tracker · 1 entry").waitFor();
+  await overview.getByText("02:00:00").waitFor();
+  const confirm = button("Confirm unbilled hours & import");
+  assert(await confirm.isDisabled());
+  assert.equal(await page.getByRole("checkbox", { name: /I confirm the selected hours/ }).count(), 0);
+  const trigger = page.getByRole("button", { name: /Review overlaps/ });
+  const overlaps = page.getByRole("dialog", { name: "Overlapping time" });
+  const groups = overlaps.getByRole("group");
+  const pressed = async (entry: typeof trigger) => (await entry.getAttribute("aria-pressed")) === "true";
+  await trigger.press("Enter");
+  await groups.first().waitFor();
+  await overlaps.getByText(/History only keeps the whole group in your private records/).waitFor();
+  assert.equal(await groups.count(), 2);
+  assert.equal(await overlaps.getByRole("radio").count(), 0);
+  assert(!/\brow\b|Invoices →|Review held hours|2024-01-/i.test(await overlaps.innerText()));
+  const winner = groups.first().getByRole("button", { name: /Private research/ });
+  const alternative = groups.first().getByRole("button", { name: /Alternative/ });
+  const both = groups.first().getByRole("button", { name: "Keep both" });
+  await alternative.click();
+  assert(await pressed(alternative));
+  assert(!(await pressed(winner)));
+  await winner.press("Space");
+  assert(!(await pressed(alternative)));
+  assert(await pressed(winner));
+  const historyOnly = groups.first().getByRole("button", { name: "History only" });
+  await historyOnly.click();
+  assert(await pressed(historyOnly));
+  assert(!(await pressed(winner)) && !(await pressed(alternative)));
+  await both.click();
+  assert(!(await pressed(historyOnly)));
+  assert((await pressed(winner)) && (await pressed(alternative)));
+  await groups.first().getByText("32s overlap · Counted once").waitFor();
+  await button("Apply to all").click();
+  await overlaps.getByText("All reviewed").waitFor();
+  const screen = page.viewportSize()!;
+  await page.setViewportSize({ width: 360, height: 640 });
+  const sheet = overlaps.locator(".sheet-list");
+  const done = overlaps.getByRole("button", { name: "Done" });
+  const position = await done.boundingBox();
+  const bulk = overlaps.getByRole("combobox", { name: "Which entries to keep" });
+  const choicesMenu = overlaps.getByRole("listbox", { name: "Which entries to keep" });
+  await bulk.press("Enter");
+  await choicesMenu.getByRole("option", { name: "Keep both", selected: true }).waitFor();
+  await bulk.press("End");
+  await bulk.press("Escape");
+  await choicesMenu.waitFor({ state: "hidden" });
+  assert.equal(await bulk.innerText(), "Keep both");
+  assert(await overlaps.isVisible());
+  await sheet.evaluate((el) => (el.scrollTop = el.scrollHeight));
+  assert(await sheet.evaluate((el) => el.scrollTop > 0 && el.scrollWidth <= el.clientWidth));
+  assert.deepEqual(await done.boundingBox(), position);
+  await page.setViewportSize(screen);
+  assert.equal(await overlaps.locator('.sheet-entry[aria-pressed="true"]').count(), 4);
+  await button("Done").click();
+  await overview.getByText("06:59:28").waitFor();
+  await trigger.click();
+  await bulk.click();
+  await choicesMenu.getByRole("option", { name: "History only" }).click();
+  assert.equal(await bulk.innerText(), "History only");
+  assert(await pressed(winner));
+  await button("Apply to all").click();
+  const archive = groups.last().getByRole("button", { name: "History only" });
+  assert(await pressed(archive));
+  assert(!(await pressed(winner)));
+  await winner.click();
+  await page.keyboard.press("Escape");
+  await overlaps.waitFor({ state: "hidden" });
+  assert(await trigger.evaluate((el) => document.activeElement === el));
+  await overview.getByText("03:00:00").waitFor();
+  assert(await confirm.isEnabled());
+  const details = page.getByRole("dialog", { name: "Import details" });
+  const table = details.getByRole("table", { name: "Imported records by client" });
+  const review = button("Review details");
+  const totals = details.locator(".import-totals");
+  await summary.scrollIntoViewIfNeeded();
+  const bounds = (await summary.getByText("Studio B").boundingBox())!;
+  await page.mouse.click(bounds.x + 20, bounds.y + bounds.height / 2);
+  await table.waitFor();
   const all = table.getByRole("checkbox", { name: /^Select all/ });
   const client = table.getByRole("checkbox", { name: /^Select client Studio B/ });
   const project = table.getByRole("checkbox", { name: /^Select project Design/ });
   const design = table.getByRole("button", { name: /^Design/ });
   for (const checkbox of [all, client, project]) assert(await checkbox.isChecked());
-  await page.getByText(/2 entries selected · 03:00:00/).waitFor();
-  await page.getByText("2 overlapping entries · History only").click();
-  const conflicts = page.locator(".import-conflicts");
-  assert.equal(await conflicts.getByText(/Overlaps row/).count(), 2);
-  assert((await conflicts.innerText()).includes("2024-01-18"));
+  await totals.getByText("03:00:00").waitFor();
   await all.press("Space");
-  await button("Confirm import · 0 to tracker").waitFor();
+  await totals.getByText("To tracker · 0 entries").waitFor();
   await project.check();
   assert.equal(await design.getAttribute("aria-expanded"), "false");
   assert(await all.isChecked());
@@ -203,44 +296,93 @@ export async function checkClockify(page: Page, origin: string) {
   assert(!(await all.isChecked()));
   await table.getByRole("button", { name: "Studio B" }).click();
   await design.click();
-  const task = table.getByRole("checkbox", { name: /^Select task Planning/ });
+  const task = table.getByRole("checkbox", { name: /^Select task Private research/ });
   await task.check();
-  assert.equal(await table.getByText("Private task one").count(), 0);
-  await table.getByRole("button", { name: "Planning" }).press("Space");
-  await table.getByText("Private old task").waitFor();
-  await table.getByText("Already billed").waitFor();
+  assert.equal(await table.locator(".tree-log").count(), 0);
+  assert.equal(await table.getByText("Planning").count(), 0);
+  await table.getByRole("button", { name: "Private research" }).press("Space");
+  await table.getByRole("button", { name: "Private old task" }).click();
+  await table.locator(".tree-log").getByText("Already billed").waitFor();
   const choices = table.locator(".tree-log").getByRole("checkbox");
   assert.equal(await choices.count(), 2);
   assert(await choices.first().isChecked());
   await choices.first().uncheck();
-  await page.getByText(/1 entry selected · 02:00:00/).waitFor();
+  await totals.getByText("02:00:00").waitFor();
+  await page.keyboard.press("Escape");
+  await details.waitFor({ state: "hidden" });
+  assert(await review.evaluate((el) => document.activeElement === el));
+  assert(await confirm.isEnabled());
   // Rendering the count can precede the IndexedDB commit. Verify the saved selection before reloading.
   assert.equal((await stagedRecords(page, marker)).selected, 1);
   await page.reload();
-  await page.getByText(/1 entry selected · 02:00:00/).waitFor();
+  await overview.getByText("02:00:00").waitFor();
+  await trigger.click();
+  assert(await pressed(archive));
+  await button("Done").click();
+  await review.press("Enter");
   assert(!(await choices.first().isChecked()));
+  await button("Done").click();
   await button("Back").click();
   await source.filter({ hasText: "Resume" }).click();
-  await page.getByText(/1 entry selected · 02:00:00/).waitFor();
+  await overview.getByText("02:00:00").waitFor();
   assert.equal(projects, 1);
+  await trigger.click();
+  assert(await pressed(archive));
+  await button("Done").click();
+  await review.click();
   for (const checkbox of [task, project, client, all])
     assert(await checkbox.evaluate((el: HTMLInputElement) => el.indeterminate));
+  const repeated = table.getByRole("button", { name: /Recurring work.*7 entries/ });
+  await repeated.click();
+  const logs = table.locator(".tree-log");
+  await logs.nth(9).waitFor();
+  assert.equal(await table.getByText("Recurring work", { exact: false }).count(), 1);
+  assert.equal(await logs.count(), 10);
+  for (const name of ["Alternative", "First overlap", "Second overlap"])
+    await table.getByRole("button", { name: new RegExp("^" + name) }).click();
+  // A click can finish before Qwik has expanded the final task.
+  await logs.nth(12).waitFor();
+  assert.equal(await logs.count(), 13);
+  await table.getByRole("button", { name: /^Invoices/ }).click();
+  await table.getByRole("rowheader", { name: /^OLD / }).waitFor();
+  const viewport = page.viewportSize()!;
+  await page.setViewportSize({ width: 360, height: 640 });
+  const footer = (await totals.boundingBox())!;
+  assert(footer.y + footer.height <= 640);
+  const scroll = details.locator(".import-tree");
+  await scroll.evaluate((el) => (el.scrollTop = el.scrollHeight));
+  assert(await scroll.evaluate((el) => el.scrollTop > 0 && el.scrollWidth <= el.clientWidth));
+  assert.deepEqual(await totals.boundingBox(), footer);
+  await page.setViewportSize(viewport);
   await design.click();
   await project.press("Space");
   assert(await all.isChecked());
   assert.equal(await design.getAttribute("aria-expanded"), "false");
   assert.equal(imports, 0);
-  await button("Clear selection").click();
-  await table.getByRole("button", { name: /^Invoices/ }).click();
-  await table.getByRole("rowheader", { name: /^OLD / }).waitFor();
-  await button("Confirm import · 0 to tracker").click();
-  await page.getByText(/Imported 8 records/).waitFor();
+  await button("Done").click();
+  await overview.getByText("03:00:00").waitFor();
+  await trigger.click();
+  assert(await pressed(winner));
+  await button("Done").click();
+  await confirm.click();
+  await page.getByText(/Imported 16 records · 2 added to your tracker/).waitFor();
   assert.deepEqual(await stagedRecords(page, marker), { leaked: false, count: 0 });
-  await page.reload();
+  await button("Open invoices").click();
+  await page.waitForURL(`${origin}/invoices`);
+  await page.getByRole("button", { name: /^Filter by client:/ }).click();
+  await page.getByRole("option", { name: /All clients/ }).click();
+  const invoices = page.getByRole("table", { name: "Invoices", exact: true });
+  await invoices.getByRole("button", { name: "View historical invoice OLD for Studio B" }).click();
+  await invoices.getByRole("button", { name: "Download PDF" }).waitFor();
+  assert.equal(projects, 1);
+  assert.equal(imports, 1);
+  assert.equal(exports, 1);
+  await page.goto(`${origin}/import`);
   await source.click();
   await key.fill(marker);
   await button("Preview import").click();
-  await page.getByText("0 new rows · 8 duplicates skipped").waitFor();
+  await page.getByText("0 new records · 16 duplicates skipped").waitFor();
+  assert.equal(exports, 1);
   page.once("dialog", (dialog) => dialog.accept());
   await button("Discard preview").click();
   await source.waitFor();
@@ -258,24 +400,18 @@ export async function checkClockify(page: Page, origin: string) {
   await page.getByRole("navigation").getByRole("button", { name: "Invoices" }).click();
   await page.getByRole("button", { name: /^Filter by client:/ }).click();
   await page.getByRole("option", { name: /All clients/ }).click();
-  const invoices = page.getByRole("table", { name: "Invoices", exact: true });
   await invoices.getByRole("button", { name: "View historical invoice OLD for Studio B" }).click();
   await invoices.getByText(/01:00:00 linked/).waitFor();
+  await page.setViewportSize({ width: 360, height: 760 });
+  assert(await invoices.evaluate((element) => element.scrollWidth <= element.clientWidth));
+  const download = page.waitForEvent("download");
+  await invoices.getByRole("button", { name: "Download PDF" }).click();
+  const copy = await download;
+  assert.equal(copy.suggestedFilename(), "invoice-OLD.pdf");
+  assert.deepEqual(await readFile(await copy.path()), pdf);
+  await page.setViewportSize(viewport);
   assert(!/Clockify/i.test(await page.locator(".shell").innerText()));
-  const history = page.locator(".invoice-held");
-  await history.getByText("Review held hours (4)").click();
-  const held = history.getByRole("checkbox");
-  await held.first().waitFor();
-  assert.equal(await held.count(), 4);
-  assert.equal(await history.getByText("Private old task").count(), 0);
-  await held.nth(2).check();
-  assert(await held.last().isDisabled());
-  await held.nth(2).uncheck();
-  assert(await held.last().isEnabled());
-  await held.first().press("Space");
-  await button("I verified this entry is unbilled · Release to tracker").waitFor();
-  await held.nth(1).check();
-  await button("I verified these 2 entries are unbilled · Release to tracker").click();
+  assert.equal(await page.getByText(/held hours|held import|review overlap/i).count(), 0);
   await page.getByRole("button", { name: /^Filter by client:/ }).click();
   await page.getByRole("option", { name: "Studio B · USD" }).click();
   await page.getByText("03:00:00 · 2 sessions").waitFor();
@@ -294,7 +430,18 @@ export async function checkClockify(page: Page, origin: string) {
     const description = page.getByLabel("Public description", { exact: true });
     if (week === "15") await description.filter({ hasText: "Consulting week 08" }).waitFor();
     await description.fill(`Consulting week ${week}`);
-    await button("Payment").click();
+    if (week === "08") {
+      await button("Grouped").click();
+      await page.getByRole("group", { name: "Then by" }).getByRole("button", { name: "Task" }).click();
+      await page.getByRole("cell", { name: "Design · Private research" }).waitFor();
+      await button("Review entries").click();
+      const review = page.getByRole("dialog", { name: "Review entries" });
+      await review.getByText("Private research", { exact: true }).waitFor();
+      await review.getByRole("button", { name: "Edit task: Private research" }).click();
+      await review.getByLabel("Task on this invoice").fill("Research");
+      await review.getByRole("button", { name: "Done" }).click();
+      await page.getByRole("cell", { name: "Design · Research" }).waitFor();
+    }
     if (week === "08") {
       await button("Edit bill to").click();
       const recipient = page.getByRole("dialog", { name: /Bill to/ });
@@ -304,8 +451,12 @@ export async function checkClockify(page: Page, origin: string) {
     }
     await button("Edit bill to").getByText("Client address").waitFor();
     const instructions = page.getByLabel("Payment instructions", { exact: true });
+    const addInstruction = async (name: string) => {
+      await page.getByRole("combobox", { name: "Add instruction" }).click();
+      await page.getByRole("option", { name, exact: true }).click();
+    };
     assert.equal(await instructions.inputValue(), "");
-    await button("Payment link").click();
+    await addInstruction("Payment link");
     const helper = page.locator(".instruction-dialog");
     const paymentUrl = `https://pay.example.test/${week}`;
     await helper.getByLabel("Payment URL").fill(paymentUrl);
@@ -313,17 +464,17 @@ export async function checkClockify(page: Page, origin: string) {
     await helper.getByLabel("Accepted methods").fill("Card or ACH");
     await button("Add link").click();
     await helper.waitFor({ state: "hidden" });
-    await button("Pix link").click();
+    await addInstruction("Pix link");
     await helper.getByLabel("Pix URL").fill(`https://pay.example.test/pix/${week}`);
     await helper.getByLabel("BRL per USD").fill("5.10");
     await helper.getByLabel("Rate date").fill("1/8/2024");
     await button("Add link").click();
     await helper.waitFor({ state: "hidden" });
     if (week === "08") {
-      await button("Outstanding invoices link").click();
+      await addInstruction("Outstanding invoices link");
       await helper.getByLabel("Invoice summary URL").fill("https://reports.example.test/open");
     } else {
-      await button("Time report link").click();
+      await addInstruction("Time report link");
       await helper.getByLabel("Time report URL").fill("https://reports.example.test/time");
     }
     if (process.env.DELTA_SCRATCH_DIR && week === "08")
@@ -346,7 +497,7 @@ export async function checkClockify(page: Page, origin: string) {
       await page.getByRole("button", { name: /Jan 2024.*\$40\.00 unbilled/ }).waitFor();
       await button("Review draft").click();
       await button("Edit draft").click();
-      await button("Payment").click();
+      await preview.getByRole("cell", { name: "Design · Research" }).waitFor();
       assert.equal(await preview.locator(".paper-instructions-region").innerText(), copy);
       await button("Add a note to the client").click();
       await page.getByLabel("Note to client", { exact: true }).fill("Reviewed handoff");
@@ -360,6 +511,8 @@ export async function checkClockify(page: Page, origin: string) {
     assert.equal(await preview.getByRole("link").count(), 3);
     await button("Print / Save as PDF").waitFor();
     await page.emulateMedia({ media: "print" });
+    if (week === "08") await preview.getByRole("cell", { name: "Design · Research" }).waitFor();
+    assert(!/Private|Planning/.test(await preview.innerText()));
     assert(!(await page.locator("body").innerText()).includes("Record payment"));
     assert.equal((await page.pdf({ preferCSSPageSize: true })).subarray(0, 5).toString(), "%PDF-");
     await page.emulateMedia({ media: "screen" });
@@ -367,5 +520,5 @@ export async function checkClockify(page: Page, origin: string) {
   }
   await page.getByText("00:00:00 · 0 sessions").waitFor();
   assert(await button("New invoice").isDisabled());
-  console.log("Passed: Clockify private archive → release held time → two weekly invoices → print-only PDFs");
+  console.log("Passed: Clockify overlap decisions → private PDF download → two weekly invoices → print-only PDFs");
 }

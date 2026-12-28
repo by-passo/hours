@@ -1,5 +1,6 @@
 import type { Entry } from "../../../../packages/contracts/index.ts";
 import type { HistoryRange } from "../../../../packages/contracts/extension.ts";
+import { taskText } from "../../../../packages/tracking/index.ts";
 
 export type SessionGroup = {
   parts: { entry: Entry; start: number; end: number }[];
@@ -45,7 +46,7 @@ export function popupDays(entries: Entry[], at: number, oldest: number) {
       if (to < from || (to === from && !(day.today && entry.end === null))) continue;
 
       // Only display intervals are clipped; resume keeps the original work.
-      const title = entry.memo.trim();
+      const title = taskText(entry);
       const key =
         title && title !== "Untitled entry" && entry.end !== null
           ? JSON.stringify([title, entry.project, entry.rate, entry.billable])

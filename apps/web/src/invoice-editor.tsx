@@ -12,7 +12,7 @@ import {
 } from "../../../packages/contracts/index.ts";
 import { draftTotals, nextNumber } from "../../../packages/billing/index.ts";
 import { descriptionText } from "../../../packages/billing/description.ts";
-import { hasPaymentInstructions, containsPortalLink } from "../../../packages/billing/instructions.ts";
+import { hasPaymentInstructions, containsPortalLink, visiblePayments } from "../../../packages/billing/instructions.ts";
 import { commonSchedule, shift, type Period } from "../../../packages/billing/calendar.ts";
 import { duration, localDay } from "../../../packages/tracking/index.ts";
 import { money, now, target, type Send } from "../../../packages/ui/common.tsx";
@@ -21,25 +21,27 @@ import { ArrowLeft, Eye, Icon, Pencil } from "../../../packages/ui/icon.tsx";
 import { SegmentedTabs } from "../../../packages/ui/primitives.tsx";
 import { Tooltip } from "../../../packages/ui/tooltip.tsx";
 import {
-  InvoiceDocument,
   defaultOrder,
   type DocumentEditor,
   type InvoiceDocumentModel
 } from "../../../packages/ui/invoice-document.tsx";
+import { InvoicePreview } from "./invoice-preview.tsx";
 import { available, defaultDescription, previousDescriptions, startingRange, type WorkRow } from "./invoice-work.ts";
 import { InvoicePeriods } from "./invoice-periods.tsx";
 import { documentLines } from "../../../packages/billing/presentation.ts";
-import { InvoiceDisplayControls, displaySelection, initialDisplay, type Details } from "./invoice-display.tsx";
+import { InvoiceDisplayControls } from "./invoice-display.tsx";
+import { displaySelection, draftDisplay, lineFields } from "./invoice-fields.ts";
 import { InvoiceDates } from "./invoice-dates.tsx";
 import { InvoiceAddress } from "./invoice-address.tsx";
-import { moveBlock, previewDrops } from "./invoice-layout.ts";
-import { InvoiceDescription } from "./invoice-description.tsx";
+import { moveBlock } from "./invoice-layout.ts";
+import { InvoiceFieldEditor } from "./invoice-description.tsx";
 import { PerspectiveControls, WorkspaceHeader } from "./perspective-header.tsx";
 import { InvoiceDivider } from "./invoice-divider.tsx";
 import type { Member } from "./settings.tsx";
 import { PaymentInstructions } from "./payment-instructions.tsx";
 import { paymentDefaults } from "./payment-copy.ts";
 import { draftAutosave, type DraftStatus, type InvoiceGuard, type SaveDraft } from "./draft-autosave.ts";
+import { DraftSaveStatus } from "./draft-save-status.tsx";
 import "./invoice-work.css";
 
 export function sheet(w: Workspace, invoice: Invoice): InvoiceDocumentModel {
@@ -59,8 +61,7 @@ export function sheet(w: Workspace, invoice: Invoice): InvoiceDocumentModel {
     note: invoice.note,
     total: invoice.total,
     currency: invoice.currency,
-    paymentLinks: invoice.paymentLinks,
-    instructionIndex: invoice.instructionIndex,
+    ...visiblePayments(invoice),
     order: invoice.order,
     summary: invoice.display && invoice.display.mode !== "single" ? invoice.description : undefined,
     lines: documentLines(invoice)
@@ -100,10 +101,16 @@ function loadDraft(
   const range = invoice
     ? { from: invoice.from ?? reserved[0]?.day ?? today, through: invoice.through ?? reserved.at(-1)?.endDay ?? today }
     : startingRange(scoped.rows, today, scoped.schedule);
-  const selected = invoice ? reserved : inRange(scoped.rows, range);
-  const details = new Map<string, Details>(
-    invoice?.display?.rows.map(({ id, description, tags }) => [id, { description, tags }])
-  );
+  // A saved draft reserves only included entries. Leave newly available work
+  // in its period unchecked until the owner explicitly includes it.
+  const omitted = new Set<string>();
+  if (invoice)
+    for (const { entry } of inRange(scoped.rows, range)) {
+      if (entry.invoice !== invoice.id) omitted.add(entry.id);
+    }
+  const display = draftDisplay(invoice?.display);
+  const taskNames = new Map<string, string>();
+  for (const { id, description } of display.rows) if (description) taskNames.set(id, description);
   const customer = find(w.clients.filter(hasCurrency), client);
   // Undefined follows the project selection until the owner edits the text.
   // Even an empty saved description or a deliberate deletion takes priority.
@@ -118,8 +125,8 @@ function loadDraft(
   return {
     ...range,
     project,
-    display: invoice?.display ?? initialDisplay,
-    details,
+    display,
+    taskNames,
     issueDate: invoice?.issueDate ?? today,
     paymentLinks: invoice?.paymentLinks ?? [],
     instructionIndex: invoice?.instructionIndex ?? 0,
@@ -133,7 +140,7 @@ function loadDraft(
     instructions: invoice?.instructions ?? "",
     instructionLanguage: invoice ? (invoice.instructionLanguage ?? "en") : paymentDefaults(customer).language,
     reviewedTotal: invoice?.checkLinks ? undefined : invoice?.total,
-    selected: new Set(selected.map((r) => r.entry.id)),
+    omitted,
     legacy
   };
 }
@@ -149,7 +156,7 @@ function prepareDraft(
 ) {
   const scoped = scope(rows, projects, edit.project);
   const visible = inRange(scoped.rows, edit);
-  const selected = visible.filter((r) => edit.selected.has(r.entry.id));
+  const selected = visible.filter((r) => !edit.omitted.has(r.entry.id));
   const totalSeconds = selected.reduce((sum, { entry }) => sum + entry.end! - entry.start, 0);
   const first = selected[0]?.entry.project;
   const descriptionProject = edit.project || (first && selected.every((r) => r.entry.project === first) ? first : "");
@@ -172,7 +179,7 @@ function prepareDraft(
     through: edit.through,
     due: edit.due,
     issueDate: edit.issueDate,
-    display: displaySelection(edit.display, selected, snapshot.issuer.name, edit.details),
+    display: displaySelection(edit.display, selected, snapshot.issuer.name, edit.taskNames),
     order: edit.order,
     paymentLinks: edit.paymentLinks,
     instructionIndex: edit.instructionIndex,
@@ -222,11 +229,6 @@ function prepareDraft(
   };
 }
 
-const sections = [
-  { value: "work", label: "Work" },
-  { value: "payment", label: "Payment" }
-] as const;
-type Section = (typeof sections)[number]["value"];
 type EditorProps = {
   w: Member;
   client: string;
@@ -296,7 +298,7 @@ export const InvoiceEditor = component$(
       focus$: (area) => {
         const root = form.value;
         if (typeof area === "number") {
-          root?.querySelector<HTMLButtonElement>(`.payment-preview[data-payment-block="${area}"] button`)?.click();
+          root?.querySelectorAll<HTMLButtonElement>(".payment-chip[data-included] .payment-link-edit")[area]?.click();
           return;
         }
         const el = root?.querySelector<HTMLElement>(
@@ -310,49 +312,20 @@ export const InvoiceEditor = component$(
         if (change) patch(change);
       }
     };
+    const datesSection = useSignal<HTMLElement>();
+    const workSection = useSignal<HTMLElement>();
     const paymentSection = useSignal<HTMLElement>();
-    const active = useSignal<Section>(payment ? "payment" : "work");
-    function scrollContainer() {
-      // On narrow screens both panes share a scroll area, preview last.
-      const inputs = form.value!;
-      return getComputedStyle(inputs).overflowY === "auto" ? inputs : inputs.parentElement!;
-    }
-    function goTo(section: Section, animate = true) {
-      const root = scrollContainer();
-      const target = paymentSection.value;
-      if (!target) return;
-      const top =
-        section === "work" ? 0 : root.scrollTop + target.getBoundingClientRect().top - root.getBoundingClientRect().top;
-      const smooth = animate && !matchMedia("(prefers-reduced-motion: reduce), (forced-colors: active)").matches;
-      root.scrollTo({ top, behavior: smooth ? "smooth" : "instant" });
-    }
     useVisibleTask$(
       ({ cleanup }) => {
-        const panes = form.value!.parentElement!;
-        cleanup(previewDrops(panes, previewTools.move$));
-        const target = paymentSection.value!;
-        const update = () => {
-          const root = scrollContainer();
-          const offset = target.getBoundingClientRect().top - root.getBoundingClientRect().top;
-          const bottom = root.scrollHeight - root.clientHeight - root.scrollTop < 2;
-          active.value = root.scrollTop > 0 && (offset < root.clientHeight / 3 || bottom) ? "payment" : "work";
-        };
-        panes.addEventListener("scroll", update, { passive: true, capture: true });
-        // Reserve the actual dock height for scrolling and keyboard focus,
-        // including larger touch controls and wrapped status text.
+        // Leave room for the dock during keyboard navigation, including on
+        // touch screens and when the draft status wraps.
         const actions = dock.value!;
         const resize = new ResizeObserver(() => {
           actions.parentElement!.style.setProperty("--dock-height", `${actions.offsetHeight}px`);
-          update();
         });
         resize.observe(actions);
-        resize.observe(form.value!);
-        resize.observe(target);
-        if (payment) goTo("payment", false);
-        cleanup(() => {
-          panes.removeEventListener("scroll", update, true);
-          resize.disconnect();
-        });
+        cleanup(() => resize.disconnect());
+        if (payment) paymentSection.value?.scrollIntoView({ block: "start", behavior: "instant" });
       },
       { strategy: "document-ready" }
     );
@@ -361,9 +334,14 @@ export const InvoiceEditor = component$(
     const status = useSignal<DraftStatus>();
     const saver = useConstant(() =>
       noSerialize(
-        draftAutosave(draft, draft ? [...state.value.edit.selected] : [], saveDraft$, (next) => {
-          status.value = next;
-        })
+        draftAutosave(
+          draft,
+          invoice ? rows.filter((r) => r.entry.invoice === invoice.id).map((r) => r.entry.id) : [],
+          saveDraft$,
+          (next) => {
+            status.value = next;
+          }
+        )
       )
     )!;
     const submission = useConstant(() => ({ key: "", operation: "" }));
@@ -416,36 +394,11 @@ export const InvoiceEditor = component$(
       });
     });
     const first = (edit.project ? firstDay.get(edit.project) : [...firstDay.values()].sort()[0]) ?? today;
-    const lastRange = useSignal<Period>({ from: edit.from, through: edit.through });
     function selectRange(range: Period, project = edit.project) {
-      lastRange.value = range;
-      const included = inRange(scope(rows, projects, project).rows, range);
-      patch({ ...range, project, selected: new Set(included.map((r) => r.entry.id)) });
-    }
-    function changeDate(dates: Partial<Period>) {
-      // Partial dates block saving, but must not reset explicit session exclusions.
-      const range = { from: edit.from, through: edit.through, ...dates };
-      if (!range.from || !range.through || range.from > range.through) return patch(range);
-      const previous = lastRange.value;
-      lastRange.value = range;
-      const ids = new Set(edit.selected);
-      for (const row of inRange(scoped.rows, range)) {
-        if (row.day < previous.from || row.day > previous.through) ids.add(row.entry.id);
-      }
-      patch({ ...range, selected: ids });
+      patch({ ...range, project });
     }
     const continues = visible.filter((r) => r.endDay > edit.through);
     const startedBefore = scoped.rows.filter((r) => r.day < edit.from && r.endDay >= edit.from);
-    let problem = "";
-    if (changedZone) problem = "The billing time zone changed. Reopen this editor to review service dates.";
-    else if (changedIdentity) problem = "The issuer or client changed. Reopen the draft to review the details.";
-    else if (blocked) problem = blocked;
-    else if (!description) problem = "Add a public description under Work.";
-    else if (edit.issueDate > today)
-      problem = "This draft has a future issue date. Choose today or earlier to issue now.";
-    else if (!input.address || !hasPaymentInstructions(input) || !input.due || input.due < edit.issueDate)
-      problem = "Check the client address in the preview, payment instructions and due date.";
-    else if (reviewLinks) problem = "The total changed. Check links under Payment before issuing.";
     const preview: InvoiceDocumentModel = {
       draft: true,
       issuer: snapshot.issuer.name,
@@ -454,8 +407,7 @@ export const InvoiceEditor = component$(
       address: input.address ?? "",
       issued: edit.issueDate,
       order: edit.order,
-      paymentLinks: edit.paymentLinks,
-      instructionIndex: edit.instructionIndex,
+      ...visiblePayments(edit),
       summary: edit.display.mode === "single" ? undefined : input.description,
       due: input.due,
       currency: customer.currency,
@@ -473,17 +425,31 @@ export const InvoiceEditor = component$(
         ? original.reduce((a, b) => a + b, 0) - amounts.total
         : 0;
 
+    function warn(message: string, section?: Element | null) {
+      failure.value = message;
+      section?.scrollIntoView({ block: "start" });
+    }
+
     async function createInvoice() {
       if (busy.value) return;
-      if (problem) {
-        failure.value = problem;
-        goTo(blocked || !description ? "work" : "payment");
-        return;
-      }
+      if (changedZone) return warn("The billing time zone changed. Reopen this editor to review service dates.");
+      if (changedIdentity) return warn("The issuer or client changed. Reopen the draft to review the details.");
+      if (!input.due || input.due < edit.issueDate)
+        return warn("Choose a due date on or after the issue date.", datesSection.value);
+      if (blocked) return warn(blocked, workSection.value);
+      if (!description) return warn("Add a public description.", form.value?.querySelector(".invoice-description"));
+      if (edit.issueDate > today)
+        return warn("This draft has a future issue date. Choose today or earlier to issue now.", datesSection.value);
+      if (!hasPaymentInstructions(input)) return warn("Add payment instructions.", paymentSection.value);
+      if (!input.address) return warn("Add the client address in the preview.");
+      if (reviewLinks) return warn("The total changed. Check the payment links before issuing.", paymentSection.value);
       const expectedNumber = nextNumber(w, edit.issueDate).number;
+      const taskNotice = lineFields(edit.display).includes("task")
+        ? "This includes the task text in the preview. "
+        : "";
       if (
         !confirm(
-          `Issue ${expectedNumber} to ${customer.name} for ${money(amounts.total, customer.currency)} ${customer.currency}?\n\nThis is permanent and visible in any active client portal. No email will be sent.`
+          `Issue ${expectedNumber} to ${customer.name} for ${money(amounts.total, customer.currency)} ${customer.currency}?\n\n${taskNotice}This is permanent and visible in any active client portal. No email will be sent.`
         )
       )
         return;
@@ -503,8 +469,9 @@ export const InvoiceEditor = component$(
         busy.value = false;
       }
     }
-    const failed = status.value?.state === "failed";
-    const warning = failure.value || (failed || status.value?.state === "blocked" ? status.value?.message : "");
+    const save = status.value;
+    const failed = save?.state === "failed";
+    const warning = failure.value || (save && "message" in save ? save.message : "");
     // Autosave may have reserved this client's last session. Keep the current
     // client visible even if only other clients still have available work.
     const billingClients = draft ? [customer] : [customer, ...clients.filter((c) => c.id !== client)];
@@ -544,6 +511,21 @@ export const InvoiceEditor = component$(
             aria-label="Invoice form"
             tabIndex={0}
           >
+            <section class="invoice-form" key="dates" ref={datesSection} aria-label="Invoice dates">
+              <div class="row invoice-section-heading">
+                <h2>Invoice dates</h2>
+                <small>
+                  {customer.currency} · {zone}
+                </small>
+              </div>
+              <InvoiceDates
+                today={today}
+                issueDate={edit.issueDate}
+                due={edit.due}
+                terms={customer.terms ?? 10}
+                change$={(dates) => patch(dates)}
+              />
+            </section>
             {difference !== 0 && (
               <p class="invoice-rounding" role="status">
                 Individual entries total {money(amounts.total + difference, customer.currency)}. This invoice is{" "}
@@ -551,7 +533,7 @@ export const InvoiceEditor = component$(
                 and grouping: we round once per public line, not once per session.
               </p>
             )}
-            <section class="invoice-form" key="work" aria-label="Work">
+            <section class="invoice-form" key="work" ref={workSection} aria-label="Work">
               <div class="row invoice-section-heading">
                 <h2>Work</h2>
                 <small aria-live="polite">
@@ -565,7 +547,7 @@ export const InvoiceEditor = component$(
                   value={edit.from}
                   today={today}
                   max={today}
-                  change$={(from) => changeDate({ from })}
+                  change$={(from) => patch({ from })}
                 />
                 <DateInput
                   key="through"
@@ -573,7 +555,7 @@ export const InvoiceEditor = component$(
                   value={edit.through}
                   today={today}
                   max={today}
-                  change$={(through) => changeDate({ through })}
+                  change$={(through) => patch({ through })}
                 />
               </div>
               {scoped.schedule ? (
@@ -611,18 +593,21 @@ export const InvoiceEditor = component$(
               <InvoiceDisplayControls
                 display={edit.display}
                 change$={(display) => patch({ display })}
-                details={edit.details}
-                detail$={(id, change) => {
-                  const details = new Map(state.value.edit.details);
-                  details.set(id, { ...details.get(id), ...change });
-                  patch({ details });
+                taskNames={edit.taskNames}
+                rename$={(ids, name) => {
+                  const taskNames = new Map(state.value.edit.taskNames);
+                  for (const id of ids) {
+                    if (name) taskNames.set(id, name);
+                    else taskNames.delete(id);
+                  }
+                  patch({ taskNames });
                 }}
                 rows={visible}
-                selected={edit.selected}
+                omitted={edit.omitted}
                 total={amounts.total}
                 zone={zone}
                 currency={customer.currency}
-                select$={(selected) => patch({ selected })}
+                omit$={(omitted) => patch({ omitted })}
               />
               {edit.legacy.size > 0 && (
                 <div class="row invoice-link-review">
@@ -632,17 +617,18 @@ export const InvoiceEditor = component$(
               )}
             </section>
             <section class="invoice-form" key="public" aria-label="Client-facing invoice details">
-              <InvoiceDescription
+              <InvoiceFieldEditor
                 key={descriptionProject || "all"}
                 parts={parts}
                 text={description}
                 reused={reused}
-                change$={(parts) => patch({ parts })}
+                change$={(parts: DescriptionPart[]) => patch({ parts })}
               />
               <section key="payment" ref={paymentSection} aria-label="Payment">
                 {!!customer.methods?.length && <small>Preferred methods: {customer.methods.join(", ")}</small>}
                 <PaymentInstructions
                   links={edit.paymentLinks}
+                  move$={previewTools.move$}
                   icon$={icon$}
                   update$={(paymentLinks, removed) =>
                     patch({
@@ -680,24 +666,9 @@ export const InvoiceEditor = component$(
                 </small>
               </section>
             </section>
-            <section class="invoice-form" key="dates" aria-label="Invoice dates">
-              <div class="row invoice-section-heading">
-                <h2>Invoice dates</h2>
-                <small>
-                  {customer.currency} · {zone}
-                </small>
-              </div>
-              <InvoiceDates
-                today={today}
-                issueDate={edit.issueDate}
-                due={edit.due}
-                terms={customer.terms ?? 10}
-                change$={(dates) => patch(dates)}
-              />
-            </section>
           </div>
           <section class="invoice-live" aria-label="Live invoice preview" tabIndex={0}>
-            <InvoiceDocument invoice={preview} edit={view.value === "edit" ? previewTools : undefined} />
+            <InvoicePreview invoice={preview} edit={view.value === "edit" ? previewTools : undefined} />
             <div class="preview-dock">
               <SegmentedTabs
                 label="Preview mode"
@@ -733,15 +704,7 @@ export const InvoiceEditor = component$(
             >
               <Icon icon={ArrowLeft} />
             </Tooltip>
-            <small role="status">
-              {warning ? "Private draft" : (status.value?.message ?? (draft ? "Private draft" : "Saves as you edit"))}
-            </small>
-            <SegmentedTabs
-              label="Invoice sections"
-              items={sections}
-              value={active.value}
-              onChange$={(section) => goTo(section)}
-            />
+            <DraftSaveStatus state={save?.state ?? (draft ? "private" : "ready")} />
             <button class="primary" disabled={busy.value} onClick$={createInvoice}>
               Create invoice
             </button>
