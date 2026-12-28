@@ -1,20 +1,14 @@
 import { portalData, progressScope, type PortalSource } from "../../../packages/billing/portal.ts";
 import type { Query } from "./service.ts";
 
-// Keep the workspace-before-grant lock order used by link replacement and
-// deletion. Recheck the grant after waiting for the lock, even on a retry.
-// Select fields in Postgres so the Worker never parses the import archive.
+// One statement takes a consistent workspace snapshot without locking the
+// owner row. UPDATE rechecks the live grant if a revocation races this read.
+// No transaction stays open while the Worker processes the result.
 export async function readPortal(query: Query, hash: string, origin: string) {
   const [row] = await query(
-    `with locked as materialized (
-       select w.data, w.owner, g.id
-       from hours.grants g join hours.workspaces w on w.owner=g.owner
-       where g.digest=$1 and g.kind='portal' and g.audience=$2
-         and g.challenge is null and g.expires>now()
-       for share of w
-     ), authorized as (
-       update hours.grants g set last_used=now() from locked w
-       where g.id=w.id and g.owner=w.owner and g.digest=$1 and g.kind='portal'
+    `with authorized as (
+       update hours.grants g set last_used=now() from hours.workspaces w
+       where g.owner=w.owner and g.digest=$1 and g.kind='portal'
          and g.audience=$2 and g.challenge is null and g.expires>clock_timestamp()
        returning w.data, g.label as client, g.tools ? $3::text as progress
      ), scoped as (

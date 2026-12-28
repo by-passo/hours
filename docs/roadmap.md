@@ -6,7 +6,7 @@ For the complete scope, see the [screen comparison](#prototype-comparison), [acc
 
 ## Solo v0
 
-**28 December · portal reliability (B9, O1).** [Portal reads](../apps/web/server/portal.ts) validate the link and select the client's issued invoices in Postgres. They request billable time only for links with shared progress. The [service regression](../tests/service.test.ts) checks database transfer size with 1,000 private archive rows, both sharing modes, replacement, audience and expiry. The [mobile Worker check](../tests/worker-build-smoke.ts) covers one retry after a 503 on the first workspace read and portal refresh, then revocation. Monitor hosted resource errors. Owner refreshes still transfer the workspace.
+**28 December · portal reliability (B9, O1).** [Portal reads](../apps/web/server/portal.ts) validate the link and select the client's issued invoices in a single Postgres statement without locking the workspace. They request billable time only for links with shared progress. The [service regression](../tests/service.test.ts) checks database transfer size with 1,000 private archive rows, both sharing modes, replacement, audience and expiry. The [mobile Worker check](../tests/worker-build-smoke.ts) covers one retry after a 503 on the first workspace read and portal refresh, then revocation. Monitor hosted resource errors. Owner refreshes still transfer the workspace.
 
 **28 December · homepage navigation (F1, F3).** Keep `/` open for visitors and signed-in owners. A saved session changes [Sign in to Open tracker](../apps/web/src/landing.ts). The [browser journey](../tests/browser.ts) checks the explicit choice after email sign-in. The [built Worker](../tests/worker-build-smoke.ts) checks Back navigation, narrow layouts and a revoked session.
 

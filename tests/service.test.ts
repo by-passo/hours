@@ -2,7 +2,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, expect, test } from "vite-plus/test";
 import { api } from "../apps/web/server/api.ts";
-import type { Database } from "../apps/web/server/service.ts";
+import type { Database, Query } from "../apps/web/server/service.ts";
 import { digest } from "../packages/contracts/digest.ts";
 import worker from "../apps/web/server/worker.ts";
 import { lineAmount } from "../packages/billing/index.ts";
@@ -99,31 +99,32 @@ test("portal refreshes read only the shared client snapshot, regardless of priva
     // Check the database boundary as well as the HTTP response. Filtering in
     // the Worker after parsing the archive still exhausts its CPU budget.
     const reads: string[] = [];
-    const inspect: Database = (fn) =>
-      db((q) =>
-        fn(async (sql, args) => {
-          const result = await q(sql, args);
-          reads.push(JSON.stringify(result));
-          return result;
-        })
-      );
+    const inspect: Query = async (sql, args) => {
+      const { rows } = await pg.query<Record<string, unknown>>(sql, args);
+      reads.push(JSON.stringify(rows));
+      return rows;
+    };
     const response = await api(
       new Request(origin + "/api/portal", {
         method: "POST",
         headers: { Authorization: `Bearer ${token}` },
         body: JSON.stringify({ client: other, progress: true })
       }),
-      inspect,
-      config
+      async () => {
+        throw new Error("Portal reads must not leave a transaction open in the Worker.");
+      },
+      config,
+      inspect
     );
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toContain("no-store");
     expect(await response.json()).toEqual(
       JSON.parse(JSON.stringify(portalData(w, client, Math.floor(Date.now() / 1000), progress)))
     );
-    expect(reads.join("").length).toBeLessThan(2000);
-    expect(reads.join("")).not.toMatch(/Archive only|Unrelated client|Internal note/);
-    if (!progress) expect(reads.join("")).not.toContain("Design");
+    expect(reads).toHaveLength(1);
+    expect(reads[0].length).toBeLessThan(2000);
+    expect(reads[0]).not.toMatch(/Archive only|Unrelated client|Internal note/);
+    if (!progress) expect(reads[0]).not.toContain("Design");
   };
   const first = await grant(owner, { kind: "portal", client });
   await refresh(first, false);

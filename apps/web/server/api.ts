@@ -97,7 +97,8 @@ async function exchange(req: Request, db: Database, config: Config) {
 export async function api(
   req: Request & { cf?: { country?: string | null } },
   db: Database,
-  config: Config
+  config: Config,
+  statement: Query = (text, args) => db((q) => q(text, args))
 ): Promise<Response> {
   const { pathname: path } = new URL(req.url);
   const { origin } = config;
@@ -219,11 +220,11 @@ export async function api(
       path === "/api/portal" ? "portal" : path === "/api/extension" ? "extension" : path === "/mcp" ? "mcp" : null;
     if (!kind) return new Response(null, { status: 404 });
     const hash = await digest(token);
+    if (kind === "portal") {
+      const data = await readPortal(statement, hash, origin);
+      return data ? Response.json(data, { headers: { "Cache-Control": "no-store" } }) : unauthorized();
+    }
     return await db(async (q) => {
-      if (kind === "portal") {
-        const data = await readPortal(q, hash, origin);
-        return data ? Response.json(data, { headers: { "Cache-Control": "no-store" } }) : unauthorized();
-      }
       if (kind === "extension" && body.action === "renew_extension") {
         const access = random();
         // Unclaimed approvals expire in five minutes. First use establishes a
