@@ -13,7 +13,13 @@ test("icon lookup sends only the hostname to a fixed origin and rejects redirect
   }
   expect(await paymentIcon("payments.example.test", fetchIcon)).toBeUndefined();
   expect(await paymentIcon("EXAMPLE.ORG", fetchIcon)).toBe("data:image/png;base64,iVBORw0KGgo=");
-  expect(requests).toEqual(["https://icons.duckduckgo.com/ip3/example.org.ico"]);
+  await paymentIcon("checkout.eu.shop.example.co.uk", fetchIcon);
+  await paymentIcon("account.pay.example.com.br", fetchIcon);
+  expect(requests).toEqual([
+    "https://icons.duckduckgo.com/ip3/example.org.ico",
+    "https://icons.duckduckgo.com/ip3/example.co.uk.ico",
+    "https://icons.duckduckgo.com/ip3/example.com.br.ico"
+  ]);
   for (const response of [
     new Response("<svg />"),
     new Response(new Uint8Array(131073)),

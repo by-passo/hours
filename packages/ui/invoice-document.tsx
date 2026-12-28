@@ -5,8 +5,8 @@ import type { InvoiceDraft } from "../contracts/index.ts";
 import type { InvoiceSection, PaymentLink } from "../contracts/invoice.ts";
 import { duration } from "../tracking/index.ts";
 import { money } from "./common.tsx";
-import { CaretDown, CaretUp, DotsSixVertical, Icon, Pencil, Plus } from "./icon.tsx";
-import { paymentLabel, paymentStyle } from "./payment-button.tsx";
+import { CaretDown, CaretUp, Icon, Pencil, Plus } from "./icon.tsx";
+import { paymentLabel } from "./payment-button.tsx";
 import { Tooltip } from "./tooltip.tsx";
 import "./invoice-document.css";
 
@@ -45,7 +45,7 @@ function calendarDate(date?: string) {
 export function instructionText(text: string) {
   return text.split(/^(https:\/\/[^\s]+)$/gim).map((part, index) =>
     index % 2 && invoiceLink(part) ? (
-      <a key={index} href={part} target="_blank" rel="noopener noreferrer">
+      <a key={index} draggable={false} href={part} target="_blank" rel="noopener noreferrer">
         {part}
       </a>
     ) : (
@@ -62,7 +62,7 @@ export type DocumentEditor = {
   move$: (from: string, to: string) => void;
 };
 
-export function paymentBlocks(count: number, index = 0) {
+function paymentBlocks(count: number, index = 0) {
   const items = Array.from({ length: count }, (_, n) => String(n));
   items.splice(index, 0, "text");
   return items;
@@ -73,7 +73,6 @@ function tools(edit: DocumentEditor, list: string[], key: string, name: string) 
   if (list.length < 2 || index < 0) return null;
   return (
     <span class="paper-tools">
-      <Icon icon={DotsSixVertical} size={13} />
       {index > 0 && (
         <Tooltip tip={`Move ${name} up`} onClick$={() => edit.move$(key, list[index - 1])}>
           <Icon icon={CaretUp} size={13} />
@@ -205,14 +204,7 @@ export const InvoiceDocument = component$(
             const name = link ? paymentLabel(link, pt) : "instructions";
             const [before, after] = link?.template.split("{link}") ?? [];
             return (
-              <div
-                key={key}
-                class="paper-payment"
-                data-payment-block={edit ? key : undefined}
-                draggable={!!edit}
-                style={link ? paymentStyle(link.color) : undefined}
-              >
-                {edit && tools(edit, blocks, key, name)}
+              <div key={key} class="paper-payment" data-payment-block={edit ? key : undefined}>
                 {edit && (
                   <Tooltip
                     tip={`Edit ${name}`}
@@ -225,7 +217,7 @@ export const InvoiceDocument = component$(
                 {link ? (
                   <p>
                     {before}
-                    <a href={link.url} target="_blank" rel="noopener noreferrer">
+                    <a draggable={false} href={link.url} target="_blank" rel="noopener noreferrer">
                       {link.url}
                     </a>
                     {after}
@@ -315,7 +307,6 @@ export const InvoiceDocument = component$(
                 key={key}
                 data-empty={empty}
                 data-document-block={edit ? key : undefined}
-                draggable={!!edit && (key !== "note" || !writing.value)}
               >
                 {edit && tools(edit, sections, key, sectionNames[key])}
                 {key === "work" ? work() : key === "note" ? note() : instructions()}

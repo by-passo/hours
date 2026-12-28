@@ -1,4 +1,4 @@
-import { component$, Fragment, useSignal } from "@qwik.dev/core";
+import { component$, Fragment, useSignal, type Signal } from "@qwik.dev/core";
 import { hasCurrency, type Invoice } from "../../../packages/contracts/index.ts";
 import { field, formHandler, money, now, target, type Send } from "../../../packages/ui/common.tsx";
 import { DateInput } from "../../../packages/ui/date-input.tsx";
@@ -9,12 +9,10 @@ import { InvoiceDashboard, invoiceStatus } from "./invoice-dashboard.tsx";
 import { InvoiceEditor, sheet } from "./invoice-editor.tsx";
 import type { InvoiceGuard, SaveDraft } from "./draft-autosave.ts";
 import { allInvoices, availableWork, workByClient } from "./invoice-overview.ts";
-import { HeldHours } from "./clockify-review.tsx";
 import { BillingSetup, type Member } from "./settings.tsx";
 import { ArrowLeft, CaretRight, Icon, Pencil, Trash } from "../../../packages/ui/icon.tsx";
 import { InvoiceDocument, type InvoiceDocumentModel } from "../../../packages/ui/invoice-document.tsx";
 import { draftAction, nextNumber } from "../../../packages/billing/index.ts";
-import { reviewable } from "../../../packages/import/archive.ts";
 import { EmptyState, SectionHeading } from "../../../packages/ui/primitives.tsx";
 import type { PerspectiveProps } from "./perspective-header.tsx";
 import { chooseClient } from "./perspective.ts";
@@ -121,22 +119,19 @@ type InvoiceProps = PerspectiveProps & {
   w: Member;
   send: Send;
   saveDraft$: SaveDraft;
+  invoicePdf$: (sourceId: string) => Promise<string>;
   icon$: (host: string) => Promise<string | undefined>;
   guard: InvoiceGuard;
   openImport$: () => void;
   initialInvoiceId?: string;
   returnToProject$?: () => void;
 };
-type InvoiceScreen =
+export type InvoiceScreen =
   | { view: "list" | "choose" }
   | { view: "detail"; id: string; payment?: boolean }
   | { view: "edit"; client: string; id?: string; payment?: boolean };
 
-export const Invoices = component$((props: InvoiceProps) => {
-  const screen = useSignal<InvoiceScreen>(() => {
-    const id = props.initialInvoiceId;
-    return id && props.w.invoices.some((i) => i.id === id) ? { view: "detail", id } : { view: "list" };
-  });
+export const Invoices = component$(({ screen, ...props }: InvoiceProps & { screen: Signal<InvoiceScreen> }) => {
   const region = useSignal<HTMLDivElement>();
   function navigate(next: InvoiceScreen) {
     // A row near the bottom of a narrow list can sit a whole screen below
@@ -352,15 +347,6 @@ const InvoiceView = component$((props: ViewProps) => {
           );
         }}
       />
-      {w.clockify && !perspective.client && !perspective.project && (
-        <div class="clockify invoice-held" key="held">
-          <HeldHours history={w.clockify} entries={w.entries} zone={w.issuer.zone} send={send} />
-        </div>
-      )}
-      {w.clockify?.time.some((row) => !row.confirmed && reviewable(row)) &&
-        (perspective.client || perspective.project) && (
-          <p class="invoice-perspective-note">Held import hours are available under All clients and All projects.</p>
-        )}
     </div>
   );
 });

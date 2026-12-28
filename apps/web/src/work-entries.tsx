@@ -72,7 +72,7 @@ const EntryEditor = component$(({ part, original, send, close$ }: EditProps) => 
         {range(part)} · {billableLabel(part)}
       </small>
       <label>
-        Description
+        Task
         <input name="memo" maxLength={500} value={original.memo} />
       </label>
       <div class="work-fields">

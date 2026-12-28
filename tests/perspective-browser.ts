@@ -267,15 +267,12 @@ try {
   await editorClient.filter({ hasText: "Acme · USD" }).waitFor();
   await editorProject.filter({ hasText: "Alpha" }).waitFor();
   assert.equal(await page.locator(".invoice-inputs .perspective-controls").count(), 0);
-  const dock = page.getByRole("group", { name: "Invoice actions" });
-  await dock.getByRole("button", { name: "Payment" }).click();
-  await dock.getByRole("button", { name: "Payment", pressed: true }).waitFor();
+  await page.getByLabel("Payment instructions", { exact: true }).scrollIntoViewIfNeeded();
   assert((await editorClient.isVisible()) && (await editorProject.isVisible()));
   await editorClient.click();
   const editorClients = page.getByRole("listbox", { name: "Clients" });
   assert.deepEqual(await editorClients.getByRole("option").allTextContents(), ["Acme · USD", "Other · USD"]);
   await page.getByRole("combobox", { name: "Search clients" }).press("Escape");
-  await button("Work").click();
   await button("Review entries").click();
   assert(await page.getByRole("checkbox", { name: "Include 2026-12-21 Alpha" }).isChecked());
   await button("Done").click();

@@ -71,7 +71,7 @@ export const Timer = component$(({ data, send, manual }: { data: TimerData; send
           name="memo"
           maxLength={500}
           placeholder="What are you working on?"
-          aria-label="Description"
+          aria-label="Task"
         />
       )}
       <div class="timer-choices">

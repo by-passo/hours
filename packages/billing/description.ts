@@ -13,8 +13,20 @@ type Values = Partial<Period> & { project: string; client: string; seconds: numb
 
 export function descriptionText(parts: DescriptionPart[], values: Values) {
   const fields = { ...values, period: periodLabel(values), time: duration(values.seconds) };
-  return parts
-    .map((part) => (typeof part === "string" ? part : fields[part.field]))
-    .join("")
-    .trim();
+  let text = "";
+  let hasField = false;
+  for (const [index, part] of parts.entries()) {
+    if (typeof part === "string") {
+      // The default template joins fields with a middle dot. Suppress a
+      // stranded joiner when a chip is off, preserving all other typed text.
+      if (part === " · " && typeof parts[index - 1] === "object" && typeof parts[index + 1] === "object") continue;
+      text += part;
+      hasField = false;
+    } else if (part.visible !== false) {
+      if (hasField && parts[index - 1] === " · ") text += " · ";
+      text += fields[part.field];
+      hasField = true;
+    }
+  }
+  return text.trim();
 }

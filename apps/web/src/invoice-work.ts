@@ -1,6 +1,7 @@
 import type { DescriptionPart, Entry, Invoice, Workspace } from "../../../packages/contracts/index.ts";
 import { periodOf, type Period, type Schedule } from "../../../packages/billing/calendar.ts";
 import { estimateWork } from "../../../packages/billing/index.ts";
+import { taskText } from "../../../packages/tracking/index.ts";
 import { invoiceProjectLinks, workByClient } from "./invoice-overview.ts";
 import { periodLabel, relativePeriod } from "./period-labels.ts";
 
@@ -44,7 +45,6 @@ export function previousDescriptions(w: Workspace, client: string) {
 export type WorkRow = {
   entry: Entry;
   name: string;
-  task: string;
   price: number;
   day: string;
   endDay: string;
@@ -60,8 +60,9 @@ export function available(w: Workspace, client: string, draft?: Invoice) {
     rows.push({
       entry,
       name: project.name,
-      task: source?.task?.trim() ?? "",
-      original: source?.amount,
+      // Joined imports retain the original amount in private history.
+      // Comparing it to a shorter session would look like a rounding error.
+      original: source && source.seconds === entry.end! - entry.start ? source.amount : undefined,
       price,
       day: date.format(entry.start * 1000),
       endDay: date.format((entry.end! - 1) * 1000)
@@ -70,10 +71,13 @@ export function available(w: Workspace, client: string, draft?: Invoice) {
   return rows.sort((a, b) => a.entry.start - b.entry.start);
 }
 
-export function groupTasks(rows: WorkRow[]) {
+export function groupTasks(rows: WorkRow[], taskNames?: Map<string, string>) {
   const groups = new Map<string, WorkRow[]>();
   for (const row of rows) {
-    const key = JSON.stringify([row.entry.project, row.task, row.entry.memo.trim()]);
+    // Previously edited sessions may have different invoice names. Keep them
+    // separate so renaming one never overwrites a different reviewed name.
+    const tracked = taskText(row.entry);
+    const key = JSON.stringify([row.entry.project, tracked, taskNames?.get(row.entry.id) || tracked]);
     const group = groups.get(key) ?? [];
     group.push(row);
     groups.set(key, group);

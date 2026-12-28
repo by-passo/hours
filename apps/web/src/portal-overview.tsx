@@ -247,7 +247,7 @@ export const PortalOverview = component$(({ data }: { data: PortalData }) => {
                 <button onClick$={() => show(t.invoice)}>View invoice</button>
               </div>
             ))}
-            {!visibleTasks.length && <p>No reviewed descriptions for this period.</p>}
+            {!visibleTasks.length && <p>No reviewed tasks for this period.</p>}
           </Fragment>
         ) : (
           <div class="portal-row">

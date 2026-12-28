@@ -1,7 +1,7 @@
 import { component$, noSerialize, render, useConstant, useSignal, useTask$, useVisibleTask$ } from "@qwik.dev/core";
 import { workspaceAuth } from "./workspace-auth.ts";
 import { authCallbackPath } from "../../../packages/contracts/auth.ts";
-import { find, isNewWorkspace, type InvoiceDraft } from "../../../packages/contracts/index.ts";
+import { find, isNewWorkspace, type Client, type InvoiceDraft } from "../../../packages/contracts/index.ts";
 import { extensionPath } from "../../../packages/contracts/extension.ts";
 import { field, formHandler, logo, tick } from "../../../packages/ui/common.tsx";
 import { WorkspaceNav, destinations, forgetSidebar, initialPage, type Page } from "./workspace-nav.tsx";
@@ -12,7 +12,8 @@ import { forgetGettingStarted, WorkspaceNotifications } from "./getting-started.
 import { FeatureWelcome, welcomeFor } from "./feature-welcome.tsx";
 import { AccessExpired, request } from "../../../packages/ui/request.ts";
 import { Projects, Tracking } from "./work.tsx";
-import { Invoices } from "./invoices.tsx";
+import { Invoices, type InvoiceScreen } from "./invoices.tsx";
+import { InvoiceAddress } from "./invoice-address.tsx";
 import { saveInvoiceSplit } from "./invoice-divider.tsx";
 import type { InvoiceGuard, SaveDraft } from "./draft-autosave.ts";
 import { ClientPortal, LivePortal } from "./portal.tsx";
@@ -162,6 +163,8 @@ const App = component$(({ initial, clients, country }: AppConfig & { initial: Me
   const connecting = location.pathname === extensionPath;
   const state = useSignal(initial);
   const invoiceGuard = useConstant(() => noSerialize<InvoiceGuard>({}))!;
+  const invoiceScreen = useSignal<InvoiceScreen>({ view: "list" });
+  const invoiceAddress = useSignal<{ client?: Client }>();
   const perspective = useSignal<Perspective>(() => readPerspective(initial.accountId, initial));
   const setup = useSignal<"start" | "edit" | undefined>(
     isNewWorkspace(initial) && location.pathname !== "/authorize" && !connecting ? "start" : undefined
@@ -187,7 +190,12 @@ const App = component$(({ initial, clients, country }: AppConfig & { initial: Me
   function navigate(name: Page, detail: typeof context.value = {}) {
     if (name === "Projects" && detail.project)
       changePerspective(chooseProject(state.value, perspective.value, detail.project));
-    if (name === "Invoices" && detail.client) changePerspective(chooseClient(perspective.value, detail.client));
+    if (name === "Invoices") {
+      if (detail.client) changePerspective(chooseClient(perspective.value, detail.client));
+      const id = detail.invoice;
+      invoiceScreen.value =
+        id && state.value.invoices.some((i) => i.id === id) ? { view: "detail", id } : { view: "list" };
+    }
     setup.value = undefined;
     context.value = detail;
     page.value = name;
@@ -358,7 +366,8 @@ const App = component$(({ initial, clients, country }: AppConfig & { initial: Me
     if (!invoiceGuard.leave || (await invoiceGuard.leave())) navigate(name);
   }
   const creating = context.value.newProject || context.value.newForClient || context.value.newClient;
-  const welcome = !creating && !context.value.preview && !context.value.invoice && welcomeFor(w, page.value);
+  const insideInvoice = page.value === "Invoices" && invoiceScreen.value.view !== "list";
+  const welcome = !creating && !context.value.preview && !insideInvoice && welcomeFor(w, page.value);
   return (
     <div class="shell">
       <WorkspaceNav
@@ -385,7 +394,6 @@ const App = component$(({ initial, clients, country }: AppConfig & { initial: Me
             key={welcome.feature}
             welcome={welcome}
             {...perspectiveProps}
-            send={send}
             navigate$={leavePage}
             openImport$={openImport}
           />
@@ -466,8 +474,12 @@ const App = component$(({ initial, clients, country }: AppConfig & { initial: Me
           <Invoices
             key="invoices"
             {...perspectiveProps}
+            screen={invoiceScreen}
             send={send}
             saveDraft$={saveDraft}
+            invoicePdf$={async (sourceId) =>
+              (await memberRequest<{ data: string }>({ action: "download_invoice_pdf", input: sourceId })).data
+            }
             icon$={async (host) =>
               (await memberRequest<{ icon?: string }>({ action: "payment_icon", input: host })).icon
             }
@@ -492,12 +504,23 @@ const App = component$(({ initial, clients, country }: AppConfig & { initial: Me
         key={w.profile?.context?.goal ?? "tracking"}
         w={w}
         page={page.value}
-        hideGuide={!!welcome || !!creating || !!context.value.preview}
+        hideGuide={!!welcome || !!creating || !!context.value.preview || insideInvoice}
+        invoiceClient={page.value === "Invoices" && !insideInvoice ? perspective.value.client : undefined}
+        editAddress$={(client) => (invoiceAddress.value = { client })}
         navigate$={leavePage}
         openImport$={openImport}
         restored={context.value.restored}
         clearRestored$={() => (context.value = { ...context.value, restored: false })}
       />
+      {invoiceAddress.value && (
+        <InvoiceAddress
+          key="setup-address"
+          w={w}
+          client={invoiceAddress.value.client}
+          send={send}
+          close$={() => (invoiceAddress.value = undefined)}
+        />
+      )}
       {importing.value && (
         <ImportDialog
           key="import"

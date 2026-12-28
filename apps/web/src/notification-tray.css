@@ -1,11 +1,17 @@
-/* A separate grid row leaves room for the bottom of the page, including
-   the calendar's own scroll area. Sticky keeps the tray in reach on long pages. */
+/* Collapse the space along with the bar. Translating the sticky row itself
+   extends the document and leaves the calendar to resize in a single frame. */
 .notification-tray {
-  grid-column: 2;
+  grid-area: 2 / 2;
   min-width: 0;
   position: sticky;
   bottom: 0;
   z-index: 5;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  align-items: start;
+  overflow: clip;
+}
+.notification-bar {
   display: flex;
   align-items: center;
   gap: 12px;
@@ -55,14 +61,25 @@
   align-items: center;
   gap: 8px;
 }
-.notification-tray button {
+.notification-tray button,
+.notification-actions .picker-field button.picker-trigger {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 7px;
+  min-width: 0;
   min-height: 35px;
   padding: 6px 12px;
   font-size: 13px;
+}
+.notification-actions .picker-trigger .picker-name {
+  flex: none;
+}
+.notification-actions .billing-recipient {
+  max-width: min(180px, 22cqi);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .notification-tray .notification-dismiss {
   flex: none;
@@ -77,20 +94,31 @@
   background: var(--soft);
 }
 @media screen and (width >= 735px) {
-  .notification-tray {
+  .notification-bar {
     min-height: var(--owner-height, 64px);
+  }
+  /* Center a newly opened welcome screen in its final space from the first frame. */
+  .shell > main:has(.feature-welcome) {
+    grid-area: 1 / 2 / -1;
   }
 }
 @container (width < 570px) {
+  .notification-content:not(:has(progress)) .notification-text {
+    line-height: 1.15;
+  }
   .notification-actions button {
     padding-inline: 8px;
   }
-  .notification-actions .ph {
+  .notification-actions > button .ph {
     display: none;
   }
 }
 @media screen and (width < 735px) {
-  .notification-tray {
+  .shell:has(.feature-welcome) > .notification-tray {
+    position: fixed;
+    inset-inline: 0;
+  }
+  .notification-bar {
     padding: 12px 12px max(12px, env(safe-area-inset-bottom));
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
@@ -106,32 +134,35 @@
   .notification-actions:not(:has(button)) {
     display: none;
   }
-  .notification-actions button {
+  .notification-actions > * {
     flex: 1;
+  }
+  .notification-actions button,
+  .notification-actions .picker-field button.picker-trigger {
     min-height: 40px;
+  }
+  .notification-actions .billing-recipient {
+    max-width: 100%;
   }
 }
 @media screen and (prefers-reduced-motion: no-preference) {
   .notification-tray {
-    animation: tray-enter 320ms cubic-bezier(0.16, 1, 0.3, 1) both;
+    transition-property: grid-template-rows, opacity;
+    transition-duration: 320ms;
+    transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+    @starting-style {
+      grid-template-rows: minmax(0, 0fr);
+      opacity: 0;
+    }
   }
   .notification-tray[inert] {
-    animation: tray-exit 170ms ease-in both;
+    grid-template-rows: minmax(0, 0fr);
+    opacity: 0;
+    transition-duration: 170ms;
+    transition-timing-function: ease-in-out;
   }
   .notification-content progress::-webkit-progress-value {
     transition: width 320ms ease-out;
-  }
-  @keyframes tray-enter {
-    from {
-      opacity: 0;
-      transform: translateY(100%);
-    }
-  }
-  @keyframes tray-exit {
-    to {
-      opacity: 0;
-      transform: translateY(100%);
-    }
   }
 }
 @media print {

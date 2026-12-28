@@ -36,7 +36,7 @@ A useful migration result tells the owner whether last month’s hours and curre
 
 ### 3. Respect the interruption
 
-A freelancer stepping away from a task should be able to resume it without rebuilding its context. Keep one timer in the web sidebar and one compact extension side panel for that same session. Carry the project, description, billable choice and named rate forward. Group repeated work within a day while preserving each interval for corrections.
+A freelancer stepping away from a task should be able to resume it without rebuilding its context. Keep one timer in the web sidebar and one compact extension side panel for that same session. A task is the description of the work logged on a time entry. Carry the project, task, billable choice and named rate forward. Group repeated work within a day while preserving each interval for corrections.
 
 Use Calendar to spot gaps, Week for totals and Day to resume familiar work. Keep the short list of recent tasks in the extension. Keep a project’s color and name consistent across views. When a project has a budget, show what remains and how quickly the team is using it. Display internal costs only when the business has supplied them.
 
@@ -46,7 +46,7 @@ A freelancer working in someone else’s Notion workspace should be able to star
 
 Give people control over reminders, suggestions and idle adjustments. Someone reading documentation away from the keyboard may still be working. Preserve that time until they decide. Keep personal activity signals on the device.
 
-Team members should understand which project and rate category they selected. Owners decide who sees prices, costs and invoices. Clients see agreed project estimates and reviewed descriptions. Make the scope of a private link clear to the person sharing it, including what happens if it is forwarded.
+Team members should understand which project and rate category they selected. Owners decide who sees prices, costs and invoices. Clients see agreed project estimates and the wording the owner reviewed on issued invoices. Make the scope of a private link clear to the person sharing it, including what happens if it is forwarded.
 
 ### 5. Let a client explain the bill
 

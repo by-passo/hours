@@ -1,6 +1,7 @@
 import { find, type Invoice, type Workspace } from "../contracts/index.ts";
 import { chartPeriods, commonSchedule, projectSchedule, type Schedule } from "./calendar.ts";
-import { documentLines } from "./presentation.ts";
+import { documentLines, lineCaption } from "./presentation.ts";
+import { visiblePayments } from "./instructions.ts";
 import { lineAmount } from "./index.ts";
 
 export const progressScope = "project_progress";
@@ -8,6 +9,7 @@ export const progressScope = "project_progress";
 // The owner preview and the grant endpoint share this projection. Keep an
 // allowlist even for nested records: invoice lines contain reservation IDs.
 function publishedInvoice(i: Invoice) {
+  const { paymentLinks, instructionIndex } = visiblePayments(i);
   return {
     id: i.id,
     number: i.number!,
@@ -28,7 +30,7 @@ function publishedInvoice(i: Invoice) {
     instructionLanguage: i.instructionLanguage,
     order: i.order,
     summary: i.display && i.display.mode !== "single" ? i.description : undefined,
-    paymentLinks: i.paymentLinks?.map(({ kind, provider, url, color, icon, template }) => ({
+    paymentLinks: paymentLinks?.map(({ kind, provider, url, color, icon, template }) => ({
       kind,
       provider,
       url,
@@ -36,7 +38,7 @@ function publishedInvoice(i: Invoice) {
       icon,
       template
     })),
-    instructionIndex: i.instructionIndex,
+    instructionIndex,
     lines: documentLines(i),
     receipts: i.receipts.map(({ date, amount }) => ({ date, amount }))
   };
@@ -102,7 +104,8 @@ function projectProgress(w: Workspace, client: string, issued: Invoice[], at: nu
       if (entry.end === null) group.running = true;
     }
     const line = invoice?.lines.find((l) => l.entryIds?.includes(entry.id));
-    const description = line?.description ?? invoice?.description;
+    const caption = invoice?.display?.rows.find((row) => row.id === entry.id)?.label;
+    const description = invoice && lineCaption(invoice, line?.description, caption);
     group.overview.add(entry.start, end, invoice?.number, description);
     group.detail?.add(entry.start, end, invoice?.number, description);
   }

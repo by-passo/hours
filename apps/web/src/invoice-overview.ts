@@ -196,6 +196,10 @@ function activityTotals() {
 
 type UnbilledMonth = { month: string; currency: string; amount: number };
 
+export function isIssuedInvoice(i: RecordForDisplay): i is RecordForDisplay & { issued: string } {
+  return !!i.number && !!i.issued && !("kind" in i && originalState(i));
+}
+
 // This is a private activity report, never a client balance. Track the
 // historical share separately even when a month contains both kinds of work.
 export function invoiceActivity(
@@ -204,10 +208,7 @@ export function invoiceActivity(
   currentYear: string,
   { year: selectedYear, unbilled = [] }: { year?: string; unbilled?: UnbilledMonth[] } = {}
 ) {
-  const issued = invoices.filter(
-    (i): i is RecordForDisplay & { issued: string } =>
-      !!i.number && !!i.issued && i.currency === currency && !("kind" in i && originalState(i))
-  );
+  const issued = invoices.filter(isIssuedInvoice).filter((i) => i.currency === currency);
   const years = new Set(issued.map((i) => i.issued.slice(0, 4)));
   const estimates = unbilled.filter((row) => row.currency === currency);
   for (const row of estimates) years.add(row.month.slice(0, 4));

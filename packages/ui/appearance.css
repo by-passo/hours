@@ -28,6 +28,8 @@
 }
 .appearance .ui-tabs {
   position: relative;
+  gap: 0;
+  border: 0;
   padding: 0;
   flex-wrap: nowrap;
   background: transparent;

@@ -65,6 +65,69 @@ test("round only after adding exact seconds", () => {
   expect(lineAmount(1, 1800)).toBe(1);
 });
 
+test("historical PDFs are immutable owner downloads, separate from workspace records and retries", async () => {
+  const owner = crypto.randomUUID();
+  const source = { source: "Archive", account: { workspaceId: "w", userId: "u" } };
+  const invoice = {
+    kind: "invoices",
+    line: 1,
+    sourceId: "bill",
+    number: "PRE-1",
+    client: "Example",
+    currency: "USD",
+    issued: "2024-01-01",
+    total: 2500,
+    balance: 0,
+    status: "PAID"
+  };
+  const data = btoa("%PDF-1.7\n%private file\n%%EOF\n");
+  const file = { sourceId: "bill", data };
+  const input = { ...source, rows: [invoice], pdfs: [file] };
+  const download = (id: string) => member(id, "download_invoice_pdf", "bill");
+  const operation = crypto.randomUUID();
+  const send = (args: unknown, key = crypto.randomUUID()) => member(owner, "import_clockify", args, key);
+  for (const bad of [{ ...file, data: btoa("not a pdf") }, { ...file, sourceId: "wrong" }, file.data]) {
+    expect((await send({ ...input, pdfs: [bad] })).status).toBe(400);
+  }
+  expect((await (await member(owner)).json()).clockify).toBeUndefined();
+  expect((await send({ ...input, pdfs: [file, file] })).status).toBe(400);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const result = await send(input, operation);
+    expect(result.status).toBe(200);
+    const w = await result.json();
+    expect(w.invoicePdfIds).toEqual(["bill"]);
+    expect(w.clockify.invoices).toEqual([invoice]);
+    expect(w.invoices).toEqual([]);
+    expect(JSON.stringify(w)).not.toContain(data);
+    expect(exportWorkspace(w)).not.toMatch(/invoicePdfIds|JVBER/);
+  }
+  expect((await send({ ...input, pdfs: [] }, operation)).status).toBe(400);
+  const existing = { ...input, rows: [] };
+  expect((await send({ ...existing, account: { workspaceId: "x", userId: "u" } })).status).toBe(400);
+  expect((await send({ ...existing, pdfs: [{ ...file, data: btoa("%PDF-1.7\n%replacement\n%%EOF") }] })).status).toBe(
+    200
+  );
+  const response = await download(owner);
+  expect(response.headers.get("cache-control")).toContain("no-store");
+  expect(await response.json()).toEqual({ data });
+  const operations = await pg.query("select result from hours.operations where owner=$1", [owner]);
+  expect(JSON.stringify(operations.rows)).not.toContain(data);
+  const extension = await grant(owner, { kind: "extension" });
+  const history = await call("/api/extension", extension, {});
+  expect(history.status).toBe(200);
+  expect(await history.text()).not.toMatch(/invoicePdfIds|JVBER/);
+  expect((await download("")).status).toBe(401);
+  const second = crypto.randomUUID();
+  expect((await member(second, "import_clockify", existing)).status).toBe(400);
+  await member(second, "import_clockify", { ...source, rows: [invoice] });
+  expect((await download(second)).status).toBe(400);
+  const backfilled = await (await member(second, "import_clockify", existing)).json();
+  expect(backfilled.clockify.batches).toHaveLength(1);
+  expect(backfilled.clockify.invoices).toEqual([invoice]);
+  expect(backfilled.invoicePdfIds).toEqual(["bill"]);
+  expect(await (await download(second)).json()).toEqual({ data });
+});
+
 test("configuration returns only a coarse country hint from the current Worker request", async () => {
   const env = {
     ORIGIN: origin,
@@ -354,6 +417,10 @@ test("deletion requires the signed-in owner, erases only their account and inval
   await pg.query("insert into auth.users values ($1,$2),($3,'other@example.test')", [owner, email, other]);
   await member(owner, "start_workspace", { name: "Test", zone: "UTC", project: "Studying" });
   await member(other, "start_workspace", { name: "Other", zone: "UTC" });
+  await pg.query("insert into hours.clockify_invoice_pdfs values ($1, 'w', 'bill', decode($2, 'base64'))", [
+    owner,
+    btoa("%PDF-1.7\n%%EOF")
+  ]);
   const extension = await grant(owner, { kind: "extension" });
   const confirmation = { email, confirmation: "DELETE" };
   const remove = (input: unknown, token = owner) =>
@@ -383,11 +450,14 @@ test("deletion requires the signed-in owner, erases only their account and inval
   // A failed identity deletion must roll back workspace changes as well.
   await pg.query("update auth.users set email='changed@example.test' where id=$1", [owner]);
   expect((await remove(confirmation)).status).toBe(400);
+  expect((await pg.query("select owner from hours.clockify_invoice_pdfs where owner=$1", [owner])).rows).toHaveLength(
+    1
+  );
   expect((await call("/api/extension", extension, {})).status).toBe(200);
   await pg.query("update auth.users set email=$2 where id=$1", [owner, email]);
   expect(await (await remove(confirmation)).json()).toEqual({ deleted: true });
   expect((await call("/api/extension", extension, {})).status).toBe(401);
-  for (const table of ["grants", "operations", "workspaces"]) {
+  for (const table of ["grants", "operations", "clockify_invoice_pdfs", "workspaces"]) {
     expect((await pg.query(`select owner from hours.${table} where owner=$1`, [owner])).rows).toEqual([]);
   }
   expect((await pg.query("select id from auth.users")).rows).toEqual([{ id: other }]);
@@ -510,7 +580,14 @@ test("issuing remembers only a single project's public description, separate fro
     ).json();
     return w.entries.find((row: { start: number }) => row.start === start).id;
   }
-  const parts = ["Maintenance for ", { field: "project" }, " · ", { field: "time" }];
+  const parts = [
+    "Maintenance for ",
+    { field: "project" },
+    " · ",
+    { field: "client", visible: false },
+    " · ",
+    { field: "time" }
+  ];
   const input = {
     client,
     entries: [{ id: await add(100), revision: 1 }],
@@ -1195,6 +1272,73 @@ test("Clockify retries skip duplicates, keep prior bills private and require unb
   expect(after.entries[0].invoice).toBeTruthy();
 });
 
+test("reviewed import choices preserve both originals and cannot override tracked time or a retry", async () => {
+  const owner = crypto.randomUUID();
+  const first = {
+    kind: "time",
+    sourceId: "one",
+    line: 1,
+    project: "Site",
+    client: "Example",
+    currency: "USD",
+    billable: true,
+    price: 5000,
+    billing: "unknown",
+    memo: "",
+    start: 0,
+    end: 632,
+    seconds: 632,
+    confirmed: true
+  };
+  const second = { ...first, sourceId: "two", line: 2, start: 600, end: 1200, seconds: 600, confirmed: false };
+  const input = {
+    source: "Studio",
+    account: { workspaceId: "workspace", userId: "user" },
+    rows: [first, second],
+    reviewedOverlaps: ["one"]
+  };
+  const run = (data: unknown, operation = crypto.randomUUID()) => member(owner, "import_clockify", data, operation);
+  expect((await run({ ...input, reviewedOverlaps: ["two"] })).status).toBe(400);
+  expect(
+    (await run({ ...input, reviewedOverlaps: ["one", "two"], rows: [first, { ...second, confirmed: true }] })).status
+  ).toBe(400);
+  expect((await (await member(owner)).json()).clockify).toBeUndefined();
+  const operation = crypto.randomUUID();
+  expect((await run(input, operation)).status).toBe(200);
+  const replay = await (await run(input, operation)).json();
+  expect(replay.entries).toMatchObject([{ start: 0, end: 632 }]);
+  expect(replay.clockify.time).toMatchObject([first, second]);
+  expect(replay.clockify.batches).toHaveLength(1);
+  expect((await run({ ...input, rows: [second] }, operation)).status).toBe(400);
+  expect((await run({ ...input, rows: [{ ...first, sourceId: "late" }], reviewedOverlaps: ["late"] })).status).toBe(
+    400
+  );
+  const held = replay.clockify.time[1];
+  expect(
+    (await member(owner, "confirm_unbilled", { entries: [{ id: held.id, revision: held.revision }] })).status
+  ).toBe(400);
+  const pair = {
+    ...input,
+    rows: [first, { ...second, confirmed: true }],
+    reviewedOverlaps: ["one", "two"],
+    joinedOverlaps: [["one", "two"]]
+  };
+  const another = crypto.randomUUID();
+  const retry = crypto.randomUUID();
+  for (let i = 0; i < 2; i++) {
+    const response = await member(another, "import_clockify", pair, retry);
+    expect(response.status).toBe(200);
+    const result = await response.json();
+    expect(result.entries).toMatchObject([
+      { start: 0, end: 600 },
+      { start: 600, end: 1200 }
+    ]);
+    expect(result.clockify.time).toMatchObject(pair.rows);
+    expect(result.clockify.batches).toHaveLength(1);
+  }
+  expect((await (await member(owner)).json()).entries).toEqual(replay.entries);
+});
+
 test("editing a draft changes reservations atomically and keeps source details private", async () => {
   const owner = crypto.randomUUID();
   await member(owner, "set_issuer", { name: "Test", zone: "UTC" });
@@ -1562,7 +1706,8 @@ test("invoice layout, workspace address and provider links survive issue and res
     due: "2024-03-10",
     order: ["note", "work", "instructions"],
     instructions: "",
-    paymentLinks: [link]
+    paymentLinks: [{ ...link, hidden: true, url: "https://pay.example.test/hidden" }, link],
+    instructionIndex: 1
   };
   const save = (override: object) => member(owner, "save_invoice_draft", { ...draft, ...override });
   for (const wrong of [[rows[0]], [rows[0], rows[0]], [rows[0], { ...rows[1], seconds: 2 }]]) {
@@ -1577,6 +1722,7 @@ test("invoice layout, workspace address and provider links survive issue and res
   } = await (await save({})).json();
   expect(pending.total).toBe(1);
   expect(await visible()).toEqual([]);
+  expect(pending.paymentLinks[0].hidden).toBe(true);
   const issue = { id: pending.id, revision: 1, expectedNumber: "ISSUER-2024-02-001" };
   const key = crypto.randomUUID();
   const result = await (await member(owner, "issue_invoice", issue, key)).json();
@@ -1590,6 +1736,7 @@ test("invoice layout, workspace address and provider links survive issue and res
     total: 1,
     balance: 1,
     paymentLinks: [link],
+    instructionIndex: 0,
     order: draft.order,
     lines: [
       { description: "Design", seconds: 1, amount: 1 },
@@ -1601,6 +1748,8 @@ test("invoice layout, workspace address and provider links survive issue and res
   const file = readWorkspaceFile(exportWorkspace(result));
   expect(file.workspace.billingProfile).toEqual(workspace.billingProfile);
   const issued = file.workspace.invoices[0];
+  expect(issued.paymentLinks).toEqual([link]);
+  expect(issued.instructionIndex).toBe(0);
   expect(issued.display?.rows[0]).toEqual({ id: ids[0], seconds: 1, label: "Design" });
   issued.display!.rows[0].seconds++;
   expect(() => readWorkspaceFile(JSON.stringify(file))).toThrow();
