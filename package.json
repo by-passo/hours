@@ -24,6 +24,7 @@
     "@supabase/supabase-js": "^2.90.0",
     "@vvo/tzdb": "6.212.0",
     "postgres": "^3.4.8",
+    "tldts": "7.6.9",
     "zod": "^4.3.0"
   },
   "devDependencies": {

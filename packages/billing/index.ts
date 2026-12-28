@@ -11,7 +11,7 @@ import { localDay } from "../tracking/index.ts";
 import { lineAmount } from "./amount.ts";
 import { descriptionText } from "./description.ts";
 import { checkDisplay } from "./presentation.ts";
-import { containsPortalLink, hasPaymentInstructions } from "./instructions.ts";
+import { containsPortalLink, hasPaymentInstructions, visiblePayments } from "./instructions.ts";
 
 export { lineAmount } from "./amount.ts";
 
@@ -245,6 +245,7 @@ export function billing(w: Workspace, c: Command, now: number) {
     }
     delete invoice.descriptionParts;
     delete invoice.issueDate;
+    if (invoice.paymentLinks) Object.assign(invoice, visiblePayments(invoice));
     // Optional working copy fields may be hidden by the owner. Retain only
     // the captions that actually appeared in the reviewed document.
     if (invoice.display)

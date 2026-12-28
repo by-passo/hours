@@ -5,50 +5,16 @@ import {
   type ClockifyHistory,
   type ClockifyTime,
   type Command,
-  type Entry,
   type ImportRow,
   type Workspace
 } from "../contracts/index.ts";
+import { overlappingTime, reviewable, validateSelection } from "./overlaps.ts";
+import { projectColors, projectKey } from "./project-colors.ts";
 import { standardName } from "../billing/rates.ts";
+import { taskText } from "../tracking/index.ts";
 
 type Import = Extract<Command, { action: "import_clockify" }>["input"];
 type Confirm = Extract<Command, { action: "confirm_unbilled" }>["input"];
-
-export function reviewable(row: ClockifyTime) {
-  return (
-    row.billable &&
-    !row.unassigned &&
-    !row.invoiceNumber &&
-    row.billing !== "billed" &&
-    row.start !== undefined &&
-    row.end !== undefined &&
-    !!row.price
-  );
-}
-
-// Half-open intervals: a session can start at the exact second another ends.
-// A running timer occupies everything after its start. For overlapping source
-// rows, hold both rather than picking a winner based on API pagination order.
-export function overlappingTime(rows: ClockifyTime[], entries: Entry[]) {
-  const conflicts = new Map<ClockifyTime, ClockifyTime | Entry>();
-  const tracked = [...entries].sort((a, b) => a.start - b.start);
-  type Timed = ClockifyTime & { start: number; end: number };
-  const ordered = rows
-    .filter((row): row is Timed => reviewable(row))
-    .sort((a, b) => a.start - b.start || b.end - a.end);
-  let index = 0;
-  let furthest: Timed | undefined;
-  for (const row of ordered) {
-    if (furthest && row.start < furthest.end) {
-      if (!conflicts.has(furthest)) conflicts.set(furthest, row);
-      conflicts.set(row, furthest);
-    }
-    if (!furthest || row.end > furthest.end) furthest = row;
-    while (index < tracked.length && (tracked[index].end ?? Infinity) <= row.start) index++;
-    if (tracked[index]?.start < row.end) conflicts.set(row, tracked[index]);
-  }
-  return conflicts;
-}
 
 // Earlier imports can have no source ID. Still check them for conflicts when
 // the same user returns with an API key.
@@ -83,10 +49,18 @@ function fingerprint(row: ImportRow) {
     "invoiceNumber",
     "amount"
   ];
-  return JSON.stringify(fields.map((key) => Reflect.get(row, key)));
+  return JSON.stringify(
+    fields.map((key) =>
+      key === "task" && row.kind === "time" ? (row.task ?? row.unresolvedTaskId) : Reflect.get(row, key)
+    )
+  );
 }
 
-export function checkImport(w: Workspace, { rows, source, account }: Import, now: number) {
+export function checkImport(
+  w: Workspace,
+  { rows, source, account, reviewedOverlaps, joinedOverlaps }: Import,
+  now: number
+) {
   const history = w.clockify;
   requireValid(!history || history.source === source, "Use the original Clockify workspace for this import.");
   if (history?.account)
@@ -105,7 +79,7 @@ export function checkImport(w: Workspace, { rows, source, account }: Import, now
   }
   const fresh: ImportRow[] = [];
   for (const row of rows) {
-    const at = `Row ${row.line}: `;
+    const at = `${row.client}${row.kind === "invoices" ? ` · ${row.number}` : "project" in row ? ` · ${row.project}` : ""} — `;
     requireValid(row.sourceId, at + "missing Clockify ID.");
     const key = `${row.kind}:${row.sourceId}`;
     const previous = seen.get(key) ?? seen.get(legacyKey(row) ?? "");
@@ -136,13 +110,8 @@ export function checkImport(w: Workspace, { rows, source, account }: Import, now
   }
   const time = fresh.filter((row) => row.kind === "time");
   const conflicts = overlappingTime([...time, ...(history?.time.filter((row) => !row.confirmed) ?? [])], w.entries);
-  for (const row of time) {
-    requireValid(
-      !row.confirmed || !conflicts.has(row),
-      `Row ${row.line} now overlaps another entry. Refresh the preview before confirming.`
-    );
-  }
-  return { fresh, person, skipped: rows.length - fresh.length, conflicts };
+  const adjustments = validateSelection(time, w.entries, conflicts, reviewedOverlaps, joinedOverlaps);
+  return { fresh, person, skipped: rows.length - fresh.length, conflicts, adjustments };
 }
 
 function matchClient(w: Workspace, row: ImportRow) {
@@ -153,7 +122,11 @@ function matchClient(w: Workspace, row: ImportRow) {
   return client;
 }
 
-function matchProject(w: Workspace, row: ClockifyTime | ClockifyHistory["projects"][number]) {
+function matchProject(
+  w: Workspace,
+  row: ClockifyTime | ClockifyHistory["projects"][number],
+  colors: Map<string, string>
+) {
   const client = matchClient(w, row);
   const projects = w.projects.filter((p) => p.client === client.id && p.name === row.project);
   requireValid(projects.length <= 1, "Multiple projects match this client and project name.");
@@ -161,7 +134,7 @@ function matchProject(w: Workspace, row: ClockifyTime | ClockifyHistory["project
     id: crypto.randomUUID(),
     client: client.id,
     name: row.project,
-    color: "#ffc388",
+    color: colors.get(projectKey(row.client, row.currency, row.project))!,
     budget: null,
     rates: []
   };
@@ -181,30 +154,52 @@ function matchProject(w: Workspace, row: ClockifyTime | ClockifyHistory["project
   return { project: project.id, rate: rate.id };
 }
 
-function release(w: Workspace, row: ArchivedTime) {
-  const { start, end } = row;
+// Earlier releases copied only the provider description. Recover a missing
+// name for untouched entries without undoing a later Timesheet edit.
+export function fillImportedTasks(w: Workspace) {
+  const missing = new Map(
+    w.clockify?.time.filter((row) => row.confirmed && !row.memo && row.task).map((row) => [row.id, row])
+  );
+  if (!missing.size) return;
+  for (const entry of w.entries) {
+    if (entry.memo || entry.revision !== (entry.invoice ? 2 : 1)) continue;
+    const source = missing.get(entry.id);
+    if (source) entry.memo = taskText(source);
+  }
+}
+
+function release(
+  w: Workspace,
+  row: ArchivedTime,
+  colors: Map<string, string>,
+  interval?: { start: number; end: number }
+) {
+  const { start, end } = interval ?? row;
   requireValid(
     !row.confirmed && reviewable(row) && start !== undefined && end !== undefined,
     "Only reviewed, uninvoiced detailed time with a price can be released."
   );
   requireValid(
     !w.entries.some((e) => e.start < end && (e.end ?? Infinity) > start),
-    `Row ${row.line} overlaps tracked time. Keep it in history for review.`
+    "This time overlaps an entry in your tracker. Check your selection."
   );
-  const link = matchProject(w, row);
-  w.entries.push({ ...link, id: row.id, start, end, memo: row.memo, billable: true, revision: 1 });
+  const link = matchProject(w, row, colors);
+  w.entries.push({ ...link, id: row.id, start, end, memo: taskText(row), billable: true, revision: 1 });
   row.confirmed = true;
   row.revision++;
 }
 
 export function confirmUnbilled(w: Workspace, input: Confirm) {
   requireValid(w.clockify, "No saved hours to review.");
-  for (const entry of input.entries) release(w, find(w.clockify.time, entry.id, entry.revision));
+  const rows = input.entries.map((entry) => find(w.clockify!.time, entry.id, entry.revision));
+  const colors = projectColors(w, rows);
+  for (const row of rows) release(w, row, colors);
   return { released: input.entries.length };
 }
 
 export function importClockify(w: Workspace, input: Import, now: number) {
-  const { fresh, person, skipped } = checkImport(w, input, now);
+  const { fresh, person, skipped, adjustments } = checkImport(w, input, now);
+  const colors = projectColors(w, fresh);
   const history: ClockifyHistory = w.clockify ?? {
     source: input.source,
     batches: [],
@@ -220,13 +215,13 @@ export function importClockify(w: Workspace, input: Import, now: number) {
     if (item.kind === "time") {
       const row = { ...item, id: crypto.randomUUID(), batch: batch.id, revision: 1, confirmed: false };
       history.time.push(row);
-      if (item.confirmed) release(w, row);
+      if (item.confirmed) release(w, row, colors, adjustments.get(item));
     } else if (item.kind === "clients") {
       (history.clients ??= []).push(item);
       if (!item.archived) matchClient(w, item);
     } else if (item.kind === "projects") {
       history.projects.push(item);
-      if (item.price && !item.archived && !item.unassigned) matchProject(w, item);
+      if (item.price && !item.archived && !item.unassigned) matchProject(w, item, colors);
     } else {
       // Original references are opaque. Never infer numbering or new debt from a migration.
       history.invoices.push(item);

@@ -1,7 +1,6 @@
-import type { Cycle, Schedule } from "../../../packages/billing/calendar.ts";
-import { fullDate } from "../../../packages/billing/description.ts";
-export { fullDate };
-export { periodLabel } from "../../../packages/billing/description.ts";
+import type { Cycle, Period, Schedule } from "../../../packages/billing/calendar.ts";
+import { fullDate, periodLabel } from "../../../packages/billing/description.ts";
+export { fullDate, periodLabel };
 
 export const cycleLabels = {
   weekly: "Weekly · Mon",
@@ -12,6 +11,16 @@ export const cycleLabels = {
 
 export function periodUnit(cycle: Schedule["cycle"]) {
   return { weekly: "week", fortnightly: "fortnight", monthly: "month" }[cycle];
+}
+
+export const rangeLabel = (first: Period, today: string, last = first) =>
+  periodLabel({ from: first.from, through: last.through > today ? today : last.through });
+
+export function timeLabel(seconds: number) {
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor(seconds / 60) % 60;
+  if (!hours && !minutes) return seconds ? `${seconds}s` : "0h";
+  return [hours && `${hours}h`, minutes && `${minutes}m`].filter(Boolean).join(" ");
 }
 
 const month = new Intl.DateTimeFormat("en-US", { month: "short", timeZone: "UTC" });

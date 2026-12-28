@@ -1,5 +1,6 @@
 import { expect, test } from "vite-plus/test";
 import { empty, schemas } from "../contracts/index.ts";
+import { preparePdfs } from "./clockify-pdf.ts";
 import { importClockify } from "./archive.ts";
 import { readClockify, type ClockifyCheckpoint, type ClockifyPage } from "./clockify-api.ts";
 
@@ -26,6 +27,7 @@ const bill = {
   balance: 3000,
   currency: "USD"
 };
+const pdf = "%PDF-1.7\n%\x80\xff\n1 0 obj\n<<>>\nendobj\n%%EOF\n";
 const responses = {
   user: { id: "u", activeWorkspace: "w", name: "Owner", email: "owner@example.test" },
   workspaces: [
@@ -43,7 +45,8 @@ const responses = {
   ],
   "workspaces/w/projects/p/tasks": [{ id: "t", name: "Design" }],
   "workspaces/w/invoices": { invoices: [bill], total: 1 },
-  "workspaces/w/invoices/i": { id: "i", items: [{ timeEntryIds: ["e"] }] }
+  "workspaces/w/invoices/i": { id: "i", items: [{ timeEntryIds: ["e"] }] },
+  "workspaces/w/invoices/i/export": btoa(pdf)
 };
 
 function read(overrides: Record<string, unknown> = {}) {
@@ -56,6 +59,7 @@ function read(overrides: Record<string, unknown> = {}) {
     expect(options).toMatchObject({ method: "GET", credentials: "omit", redirect: "error", cache: "no-store" });
     expect(new Headers(options?.headers).get("X-Api-Key")).toBe("synthetic-credential");
     const page = url.searchParams.get("page");
+    if (url.pathname.endsWith("/export")) expect(url.searchParams.get("userLocale")).toBe("en");
     const key = url.pathname.slice("/api/v1/".length) + (page && page !== "1" ? `:${page}` : "");
     const result = data[key];
     expect(result, key).toBeDefined();
@@ -66,6 +70,7 @@ function read(overrides: Record<string, unknown> = {}) {
 
 test("Clockify reads only the active user's time, joins original invoice IDs and projects, and never persists a key", async () => {
   const snapshot = await read();
+  expect(await preparePdfs(snapshot.pdfs!)).toEqual([{ sourceId: "i", data: btoa(pdf) }]);
   expect(snapshot.warnings.join()).toMatch(/running/i);
   expect(snapshot.rows.find((row) => row.kind === "time")).toMatchObject({
     client: "One",
@@ -99,6 +104,79 @@ test("Clockify reads only the active user's time, joins original invoice IDs and
     );
 });
 
+test("invoice exports preserve binary bytes and a failed export never drops the invoice or its time links", async () => {
+  const path = "workspaces/w/invoices/i/export";
+  const bytes = Uint8Array.from(pdf, (char) => char.charCodeAt(0));
+  const ready = await read({ [path]: new Response(bytes, { headers: { "Content-Type": "application/pdf" } }) });
+  expect(await preparePdfs(ready.pdfs!)).toEqual([{ sourceId: "i", data: btoa(pdf) }]);
+  for (const response of [
+    new Response("denied", { status: 403 }),
+    new Response("<html>private error</html>", { headers: { "Content-Type": "application/pdf" } }),
+    new Response("%PDF-1.7\ntruncated"),
+    new Response(bytes, { headers: { "Content-Length": "99999999" } })
+  ]) {
+    const preview = await read({ [path]: response });
+    expect(preview.pdfs).toEqual([]);
+    expect(preview.rows.find((row) => row.kind === "invoices")?.sourceId).toBe("i");
+    expect(preview.rows.find((row) => row.kind === "time")?.invoiceNumber).toBe("OLD-04");
+    expect(preview.warnings.join()).toMatch(/1 invoice PDF/);
+    expect(JSON.stringify(preview)).not.toMatch(/private error|denied|truncated/);
+  }
+});
+
+test("regular imports check the signed-in source and skip PDFs that are already archived", async () => {
+  const calls: string[] = [];
+  const request: typeof fetch = async (input) => {
+    const path = new URL(input instanceof Request ? input.url : input).pathname.slice("/api/v1/".length);
+    calls.push(path);
+    return Response.json(responses[path as keyof typeof responses]);
+  };
+  const archive = { account: { workspaceId: "w", userId: "u" }, savedIds: ["i"] };
+  const options = { signal: new AbortController().signal, request, archive };
+  const result = await readClockify("dedicated", options);
+  expect(result.rows.some((row) => row.kind === "invoices")).toBe(true);
+  expect(result.pdfs).toEqual([]);
+  expect(calls.some((path) => path.endsWith("/export"))).toBe(false);
+  for (const account of [
+    { workspaceId: "other", userId: "u" },
+    { workspaceId: "w", userId: "other" }
+  ]) {
+    calls.length = 0;
+    await expect(readClockify("dedicated", { ...options, archive: { ...archive, account } })).rejects.toThrow(
+      /original Clockify/
+    );
+    expect(calls).toEqual(["user", "workspaces"]);
+  }
+  calls.length = 0;
+  expect((await readClockify("dedicated", { ...options, archive: undefined, pdfMode: "skip" })).pdfs).toEqual([]);
+  expect(calls.some((path) => path.endsWith("/export"))).toBe(false);
+});
+
+test("an export quota preserves completed files, while a cancelled request never finishes the preview", async () => {
+  const invoices = [bill, { ...bill, number: "Later", id: "later" }, { ...bill, number: "Last", id: "last" }];
+  const controller = new AbortController();
+  let cancel = false;
+  const request: typeof fetch = async (input) => {
+    const path = new URL(input instanceof Request ? input.url : input).pathname.slice("/api/v1/".length);
+    if (path.endsWith("/time-entries")) return Response.json([]);
+    if (path.endsWith("/invoices")) return Response.json({ invoices });
+    if (path.endsWith("/later/export")) {
+      if (cancel) controller.abort();
+      return new Response("private", { status: 429 });
+    }
+    return Response.json(responses[path as keyof typeof responses]);
+  };
+  const options = { request, signal: controller.signal };
+  const preview = await readClockify("dedicated", options);
+  expect(await preparePdfs(preview.pdfs!)).toEqual([{ sourceId: "i", data: btoa(pdf) }]);
+  expect(preview.warnings.join()).toMatch(/2 invoice PDFs unavailable/);
+  expect(preview.warnings.join()).not.toMatch(/retry from Invoices/i);
+  expect(preview.rows.filter((row) => row.kind === "invoices")).toHaveLength(3);
+  expect(JSON.stringify(preview)).not.toContain("private");
+  cancel = true;
+  await expect(readClockify("dedicated", options)).rejects.toMatchObject({ name: "AbortError" });
+});
+
 test("pagination, hydrated tasks and archived projects work without invoice access; billable is not unbilled", async () => {
   const snapshot = await read({
     "workspaces/w/projects": Response.json([project], { headers: { "Total-Count": "2" } }),
@@ -111,6 +189,28 @@ test("pagination, hydrated tasks and archived projects work without invoice acce
   expect(time).toMatchObject({ task: "Layout", billing: "unknown" });
   expect(time?.price).toBeUndefined();
   expect(snapshot.warnings.join()).toMatch(/invoice/i);
+});
+
+test("an unresolved Clockify task ID never supplies the tracked task", async () => {
+  const snapshot = await read({
+    "workspaces/w/user/u/time-entries": [{ ...entry, description: "" }],
+    "workspaces/w/projects/p/tasks": [],
+    "workspaces/w/invoices": { invoices: [], total: 0 }
+  });
+  const time = snapshot.rows.find((row) => row.kind === "time")!;
+  expect(time.task).toBeUndefined();
+  const input = schemas.import_clockify.parse({
+    source: snapshot.source,
+    account: snapshot.account,
+    rows: [{ ...time, confirmed: true }]
+  });
+  const w = empty();
+  importClockify(w, input, 1735689600);
+  expect(w.entries[0].memo).toBe("");
+  const old = w.clockify!.time[0];
+  old.task = entry.taskId;
+  delete old.unresolvedTaskId;
+  expect(importClockify(w, input, 1735689600).skipped).toBe(1);
 });
 
 test("resuming rechecks identity but reuses completed pages without retaining credentials", async () => {

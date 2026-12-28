@@ -16,7 +16,7 @@
   flex: none;
   width: auto;
 }
-.clients :is(.ui-heading, .client-card, .client-buttons) button {
+.clients :is(.ui-heading, .client-summary, .client-buttons) button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -41,25 +41,27 @@
   color: var(--ink);
   border: 1px solid var(--control-edge);
 }
-.client-grid {
+.client-list {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+.client-row {
   display: grid;
-  gap: 16px;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: clamp(24px, 4cqi, 56px);
+  padding: 22px clamp(16px, 2.4cqi, 32px);
+  overflow-wrap: anywhere;
 }
-@media (width >= 735px) {
-  @container clients (width >= 638px) {
-    .client-grid {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-  }
+.client-row + .client-row {
+  border-top: 1px solid var(--line);
 }
-.client-card {
+.client-summary {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  justify-content: space-between;
+  gap: 13px;
   min-width: 0;
-  overflow-wrap: anywhere;
-  padding: 19px;
-  box-shadow: none;
 }
 .client-identity,
 .client-buttons {
@@ -77,11 +79,11 @@
   background: #eadfd0;
   color: #26190e;
 }
-.client-card:nth-child(even) .client-identity b {
+.client-row:nth-child(even) .client-identity b {
   background: #dcece5;
 }
 .client-identity h2 {
-  font-size: 16px;
+  font-size: 17px;
   font-weight: 650;
 }
 .clients .client-identity .client-edit {
@@ -96,9 +98,6 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
   margin: 0;
-  padding: 13px;
-  border-radius: 11px;
-  background: var(--bg);
   color: var(--muted);
   font-size: 12px;
 }
@@ -110,9 +109,10 @@
   color: var(--ink);
 }
 .client-contact {
-  display: grid;
-  justify-items: start;
-  gap: 5px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
   font-size: 12px;
   color: var(--muted);
 }
@@ -121,6 +121,7 @@
   font-size: 13px;
 }
 .client-address {
+  width: 100%;
   white-space: pre-line;
 }
 .client-contact button {
@@ -130,31 +131,171 @@
 .client-contact button:hover {
   box-shadow: inset 0 0 0 1px currentColor;
 }
-.client-projects h3 {
-  font-size: 12px;
-  font-weight: 650;
-  letter-spacing: -0.2px;
-}
-.clients .client-projects button {
-  font-weight: 500;
-  color: var(--muted);
-}
-.clients .client-card .client-project {
+.client-projects {
   display: flex;
-  width: 100%;
-  justify-content: space-between;
-  padding: 8px 2px;
-  border-top: 1px solid var(--line);
-  border-radius: 0;
-  text-align: left;
-  color: var(--ink);
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 3px 7px;
+}
+.clients .client-projects .client-add-project {
+  color: var(--muted);
+  padding-inline: 7px;
+}
+.clients .client-projects .client-project {
+  padding: 0;
+  border-radius: 6px;
+}
+.client-project:hover .ui-project-chip {
+  box-shadow:
+    0 0 0 1px var(--card),
+    0 0 0 2px var(--muted);
 }
 .client-buttons {
   flex-wrap: wrap;
 }
-.client-card .client-buttons {
-  justify-content: space-between;
-  margin-top: auto;
+.client-chart {
+  --period-bar: light-dark(#448474, #68aa99);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  container: client-chart / inline-size;
+}
+.client-chart-summary {
+  margin-top: 13px;
+  gap: 4px 10px;
+}
+.client-chart-summary strong {
+  font-size: 22px;
+  font-weight: 650;
+  letter-spacing: -0.04em;
+}
+.client-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.client-legend button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  min-height: var(--client-control-size);
+  border-radius: 8px;
+  font-weight: 550;
+  color: var(--muted);
+  font-size: 12px;
+}
+.client-legend button[aria-pressed="true"] {
+  color: var(--ink);
+  background: var(--card);
+}
+.client-legend button:disabled {
+  cursor: default;
+}
+.client-legend button:enabled:hover {
+  background: var(--soft);
+  border-color: var(--control-edge);
+}
+.client-legend button[aria-pressed="false"] {
+  text-decoration: line-through;
+}
+.client-legend button[aria-pressed="false"] i {
+  filter: grayscale(1);
+  opacity: 0.5;
+}
+.client-bar-key {
+  width: 9px;
+  height: 11px;
+  background: var(--period-bar);
+  border-radius: 2px 2px 0 0;
+}
+.client-line-key {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  background: linear-gradient(var(--accent), var(--accent)) center / 100% 2px no-repeat;
+}
+.client-line-key::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  background: var(--accent);
+  border-radius: 50%;
+}
+.client-chart .project-chart {
+  margin: 17px 3px 25px 0;
+  grid-template-columns: max-content minmax(0, 1fr);
+}
+.project-chart-detail {
+  grid-column: 1 / -1;
+  margin: 21px 0 -20px;
+  text-align: right;
+}
+.client-chart .project-bar {
+  background: var(--period-bar);
+  width: min(48%, 46px);
+}
+.client-chart .project-plot svg {
+  z-index: 1;
+}
+.client-chart .project-point {
+  z-index: 2;
+}
+@container project-chart (width >= 340px) {
+  .client-chart .project-plot button:nth-of-type(even) .project-date {
+    display: block;
+  }
+}
+.client-chart-empty {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  margin-block: 25px;
+  min-height: 120px;
+  background: linear-gradient(var(--line) 1px, transparent 1px) top / 100% 33.333%;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+}
+.client-chart-empty span {
+  background: var(--card);
+  padding: 6px 10px;
+}
+@container clients (width < 640px) {
+  .client-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 18px;
+    padding: 17px;
+  }
+  .client-chart {
+    border-top: 1px solid var(--line);
+    padding-top: 16px;
+  }
+  .client-chart-empty {
+    margin-block: 14px 0;
+    min-height: 92px;
+  }
+}
+@container client-chart (width < 370px) {
+  .client-chart > .row {
+    gap: 6px;
+  }
+  .client-chart .project-range {
+    width: 100%;
+    justify-content: space-between;
+  }
+}
+@media (pointer: coarse) {
+  .client-chart .project-range button {
+    width: 44px;
+    min-height: 44px;
+  }
+}
+@media (forced-colors: active) {
+  .client-chart {
+    --period-bar: ButtonText;
+  }
 }
 .client-editor {
   padding: 18px;

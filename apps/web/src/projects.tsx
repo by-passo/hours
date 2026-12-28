@@ -3,15 +3,14 @@ import { lineAmount } from "../../../packages/billing/index.ts";
 import { find, type Client, type Project, type Workspace } from "../../../packages/contracts/index.ts";
 import { localDay } from "../../../packages/tracking/index.ts";
 import { field, formHandler, money, now, type Send } from "../../../packages/ui/common.tsx";
-import { CaretLeft, CaretRight, Icon, Plus, X } from "../../../packages/ui/icon.tsx";
-import { Tooltip } from "../../../packages/ui/tooltip.tsx";
+import { CaretRight, Icon, Plus, X } from "../../../packages/ui/icon.tsx";
 import { RateField, rateFrom } from "../../../packages/ui/rate-field.tsx";
 import { EmptyState, ProjectChip, SegmentedTabs } from "../../../packages/ui/primitives.tsx";
-import { ProjectBreakdown, timeLabel, rangeLabel, type OpenInvoices, type ProjectTab } from "./project-breakdown.tsx";
-import { ProjectChart } from "./project-chart.tsx";
+import { ProjectBreakdown, type OpenInvoices, type ProjectTab } from "./project-breakdown.tsx";
+import { ChartRange, ProjectChart } from "./project-chart.tsx";
 import { ProjectEditor } from "./project-editor.tsx";
 import { CycleChip } from "./billing-cycle.tsx";
-import { chartDate, periodUnit } from "./period-labels.ts";
+import { chartDate, periodUnit, rangeLabel, timeLabel } from "./period-labels.ts";
 import { projectWork, type ProjectWork } from "./project-work.ts";
 import { PerspectiveHeader, type PerspectiveProps } from "./perspective-header.tsx";
 import { chooseProject, projectChoices } from "./perspective.ts";
@@ -148,10 +147,6 @@ const ProjectDetails = component$(
       : unit
         ? `Cumulative billable value · ${unit}`
         : "Cumulative time tracked";
-    const move = (delta: number) => {
-      offset.value += delta * periods.length;
-      selected.value = undefined;
-    };
     return (
       <Fragment key="project-details">
         <section class="project-overview" aria-label="Project overview">
@@ -169,19 +164,14 @@ const ProjectDetails = component$(
                 />
               )}
               {spent > 0 && (
-                <div class="project-range">
-                  {(hasEarlier || offset.value < 0) && (
-                    <Tooltip tip={`Earlier ${period}s`} disabled={!hasEarlier} onClick$={() => move(-1)}>
-                      <Icon icon={CaretLeft} />
-                    </Tooltip>
-                  )}
-                  <span aria-live="polite">{rangeLabel(periods[0], today, periods.at(-1))}</span>
-                  {(hasEarlier || offset.value < 0) && (
-                    <Tooltip tip={`Later ${period}s`} disabled={!offset.value} onClick$={() => move(1)}>
-                      <Icon icon={CaretRight} />
-                    </Tooltip>
-                  )}
-                </div>
+                <ChartRange
+                  periods={periods}
+                  today={today}
+                  unit={period}
+                  hasEarlier={hasEarlier}
+                  offset={offset}
+                  selected={selected}
+                />
               )}
               {client && <CycleChip schedule={schedule} today={today} edit$={edit$} />}
             </div>
@@ -197,7 +187,7 @@ const ProjectDetails = component$(
                 labels={periods.map((p) => chartDate(p.from, cycle))}
                 values={values}
                 currency={unit}
-                bars={bars}
+                mode={bars ? "bars" : "line"}
                 selected={selectedIndex}
                 select$={(index) => {
                   const start = periods[index].start;

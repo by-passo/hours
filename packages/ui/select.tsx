@@ -130,6 +130,8 @@ export const Select = component$((props: Props) => {
               id={optionId(index)}
               role="option"
               class="choice-option"
+              aria-label={item.hint ? item.label : undefined}
+              aria-describedby={item.hint ? `${optionId(index)}-hint` : undefined}
               aria-selected={item.id === value}
               data-active={index === active}
               preventdefault:mousedown
@@ -141,7 +143,10 @@ export const Select = component$((props: Props) => {
               <span class="choice-check">
                 <Icon icon={Check} />
               </span>
-              <span>{item.label}</span>
+              <span>
+                {item.label}
+                {item.hint && <small id={`${optionId(index)}-hint`}>{item.hint}</small>}
+              </span>
             </span>
           ))}
         </span>

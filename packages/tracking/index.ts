@@ -1,5 +1,11 @@
 import { find, requireValid, type Workspace, type Command, type Work, type Entry } from "../contracts/index.ts";
 
+// One description identifies the task within a project. Source systems can
+// supply a separate task name when releasing a log with no description.
+export function taskText({ memo, task }: Pick<Work, "memo"> & { task?: string }) {
+  return memo.trim() || task?.trim() || "";
+}
+
 export function checkedZone(zone: string) {
   // Browsers and the Worker may use different versions of IANA's alias list.
   requireValid(/^[A-Za-z]/.test(zone), "Unknown time zone.");

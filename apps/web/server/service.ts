@@ -18,7 +18,7 @@ import { billing, invoicePrefix } from "../../../packages/billing/index.ts";
 import { defaultCycle } from "../../../packages/billing/calendar.ts";
 import { standardName } from "../../../packages/billing/rates.ts";
 import { checkedZone, track } from "../../../packages/tracking/index.ts";
-import { confirmUnbilled, importClockify } from "../../../packages/import/archive.ts";
+import { confirmUnbilled, fillImportedTasks, importClockify } from "../../../packages/import/archive.ts";
 import { restoreWorkspace } from "../../../packages/import/workspace.ts";
 import { digest } from "../../../packages/contracts/digest.ts";
 import { formatBillingAddress } from "../../../packages/contracts/address.ts";
@@ -42,6 +42,7 @@ export async function load(query: Query, owner: string, verifyCreation?: () => P
   // Earlier imports generated source-branded names containing a private price.
   // Normalize on read as well as on new imports, without changing rate IDs.
   if (workspace.clockify) {
+    fillImportedTasks(workspace);
     for (const project of workspace.projects) {
       for (const rate of project.rates) {
         if (/^Clockify · [A-Z]{3} \d+\.\d{2}$/.test(rate.name)) rate.name = standardName(project.rates);
@@ -326,6 +327,7 @@ export async function execute(
   operation: unknown
 ) {
   requireValid(Object.hasOwn(schemas, action), "Unknown action.");
+  if (action === "import_clockify") requireValid(application === "web", "Only the workspace owner can import.");
   const input = schemas[action as keyof typeof schemas].parse(args);
   const key = z.uuid().parse(operation);
   const hash = await digest(JSON.stringify([application, action, input]));
@@ -344,7 +346,23 @@ export async function execute(
     const [grant] = await query("select 1 from hours.grants where owner=$1 and expires>now() limit 1", [owner]);
     requireValid(!grant, "Revoke active connections in Profile before restoring.");
   }
-  const result = apply(w, { action, input } as Command, Math.floor(Date.now() / 1000));
+  const command = { action, input } as Command;
+  const result = apply(w, command, Math.floor(Date.now() / 1000));
+  if (command.action === "import_clockify" && command.input.pdfs?.length) {
+    // Validate against the resulting archive, including unchanged invoices
+    // that predate PDF imports. Never match a file by a printed number.
+    const history = w.clockify;
+    const ids = new Set(history?.invoices.map((invoice) => invoice.sourceId));
+    const pdfs = command.input.pdfs;
+    requireValid(history?.account && pdfs.every((file) => ids.has(file.sourceId)), "Unknown historical invoice.");
+    await query(
+      `insert into hours.clockify_invoice_pdfs (owner, workspace_id, invoice_id, content)
+       select $1, $2, "sourceId", decode(data, 'base64')
+       from jsonb_to_recordset($3::jsonb -> 'pdfs') as files("sourceId" text, data text)
+       on conflict do nothing`,
+      [owner, history.account.workspaceId, { pdfs }]
+    );
+  }
   await query("update hours.workspaces set data=$2 where owner=$1", [owner, w]);
   await query(
     "insert into hours.operations(owner,operation,application,action,digest,result) values($1,$2,$3,$4,$5,$6)",

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { getDomain } from "tldts";
 
 const domain = z
   .string()
@@ -9,8 +10,9 @@ const domain = z
 // This read accepts only a hostname. No payment path, request credentials,
 // redirects or requests to arbitrary origins, including from local owner mode.
 export async function paymentIcon(input: unknown, request: typeof fetch) {
-  const host = domain.parse(input);
-  if (/\.(?:test|localhost|invalid|internal|local|example)$/.test(host)) return;
+  // Repeat the public suffix lookup at the network boundary for older clients.
+  const host = getDomain(domain.parse(input));
+  if (!host || /\.(?:test|localhost|invalid|internal|local|example)$/.test(host)) return;
   const limit = 128 * 1024;
   try {
     const result = await request(`https://icons.duckduckgo.com/ip3/${host}.ico`, {

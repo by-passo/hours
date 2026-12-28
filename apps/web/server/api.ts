@@ -147,6 +147,21 @@ export async function api(
           return Response.json({ deleted: true });
         }
         const w = await load(q, owner, async () => (await config.user(token))?.id === owner);
+        if (body.action === "download_invoice_pdf") {
+          const id = z.string().min(1).max(128).parse(body.input);
+          const history = w.clockify;
+          requireValid(
+            history?.account && history.invoices.some((invoice) => invoice.sourceId === id),
+            "Invoice PDF unavailable."
+          );
+          const [file] = await q(
+            `select replace(encode(content, 'base64'), chr(10), '') as data from hours.clockify_invoice_pdfs
+             where owner=$1 and workspace_id=$2 and invoice_id=$3`,
+            [owner, history.account.workspaceId, id]
+          );
+          requireValid(file, "Invoice PDF unavailable.");
+          return Response.json(file, { headers: { "Cache-Control": "private, no-store" } });
+        }
         if (body.action === "grant") {
           const grant = grantSchema.parse(body.input);
           if (grant.kind === "portal") find(w.clients, grant.client);
@@ -180,7 +195,23 @@ export async function api(
           "select action,application,created from hours.operations where owner=$1 order by created desc limit 20",
           [owner]
         );
-        return Response.json({ ...w, savedDraft, grants, activity, accountId: owner, accountEmail: email });
+        const files =
+          w.clockify?.account && w.clockify.invoices.length
+            ? await q("select invoice_id from hours.clockify_invoice_pdfs where owner=$1 and workspace_id=$2", [
+                owner,
+                w.clockify.account.workspaceId
+              ])
+            : [];
+        const invoicePdfIds = files.map((file) => file.invoice_id);
+        return Response.json({
+          ...w,
+          invoicePdfIds,
+          savedDraft,
+          grants,
+          activity,
+          accountId: owner,
+          accountEmail: email
+        });
       });
     }
     const kind =

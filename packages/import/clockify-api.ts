@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { clockifyApi as api } from "../contracts/clockify-api.ts";
+import { validPdfData } from "../contracts/invoice-pdf.ts";
+import { readInvoicePdf, readInvoicePdfs, type StagedPdf } from "./clockify-pdf.ts";
 import {
   clockifyRegion,
   clockifyRow,
@@ -17,11 +19,15 @@ export const regions = {
   use2: "United States",
   apse2: "Australia"
 } satisfies Record<ClockifyRegion, string>;
+export type ClockifyArchive = { account: ClockifyAccount; savedIds: string[] };
+type PdfMode = "include" | "skip";
 type Options = {
   request: typeof fetch;
   signal: AbortSignal;
   region?: ClockifyRegion;
   previousRegion?: ClockifyRegion;
+  archive?: ClockifyArchive;
+  pdfMode?: PdfMode;
   progress?: (message: string, completed?: number) => void;
   checkpoint?: (source: ClockifySource) => Promise<ClockifyCheckpoint | undefined>;
 };
@@ -34,10 +40,12 @@ export type ClockifySource = {
   account: ClockifyAccount;
   source: string;
   user: string;
+  pdfMode?: PdfMode;
 };
 export type ClockifyPreview = ClockifySource & {
   rows: ImportRow[];
   warnings: string[];
+  pdfs?: StagedPdf[];
 };
 
 function decode<T>(schema: z.ZodType<T>, data: unknown): T {
@@ -72,7 +80,7 @@ function reader(
   requireValid(/^[!-~]+$/.test(key), "Enter a valid Clockify API key.");
   const base = `https://${region}.clockify.me/api/v1/`;
   let next = 0;
-  async function get(path: string, optional = false) {
+  async function fetchPage(path: string, optionalStatuses: number[] = []) {
     for (let attempt = 0; ; attempt++) {
       signal.throwIfAborted();
       // Leave headroom below the 20 requests/s limit when reading invoice details.
@@ -87,7 +95,7 @@ function reader(
         referrerPolicy: "no-referrer",
         cache: "no-store"
       });
-      if (optional && response.status === 403) return;
+      if (optionalStatuses.includes(response.status)) return;
       if (response.status === 429) {
         const seconds = Number(response.headers.get("Retry-After"));
         if (!attempt && seconds > 0 && seconds <= 60) {
@@ -108,11 +116,28 @@ function reader(
         "Your Clockify role or plan doesn’t allow this request. Check your workspace permissions."
       );
       requireValid(response.ok, "Clockify couldn’t complete the request. Try again later.");
-      const data: unknown = await response.json().catch(() => {
-        throw new Invalid("Clockify returned an invalid response.");
-      });
-      return { data, headers: response.headers };
+      return response;
     }
+  }
+
+  async function get(path: string, optional = false) {
+    const response = await fetchPage(path, optional ? [403] : []);
+    if (!response) return;
+    const data: unknown = await response.json().catch(() => {
+      throw new Invalid("Clockify returned an invalid response.");
+    });
+    return { data, headers: response.headers };
+  }
+
+  async function pdf(workspace: string, invoice: string) {
+    const path = `workspaces/${workspace}/invoices/${invoice}/export?userLocale=en`;
+    signal.throwIfAborted();
+    const saved = await cache?.load(path);
+    if (validPdfData(saved?.data)) return saved.data;
+    const response = await fetchPage(path, [403, 404]);
+    const data = response && (await readInvoicePdf(response));
+    if (data) await cache?.save(path, { data });
+    return data;
   }
 
   async function single<T>(path: string, schema: z.ZodType<T>) {
@@ -162,7 +187,7 @@ function reader(
       if (!more) return records;
     }
   }
-  return { single, list, get };
+  return { single, list, get, pdf };
 }
 
 export async function readClockify(key: string, options: Options): Promise<ClockifyPreview> {
@@ -193,11 +218,22 @@ export async function readClockify(key: string, options: Options): Promise<Clock
   const region =
     options.region ?? codes.get(hint) ?? clockifyRegion.safeParse(hint || active.subdomain?.name).data ?? initial;
   const workspace = active.id;
-  const source = { source: active.name, user: user.name, account: { workspaceId: workspace, userId: user.id, region } };
+  const { archive, pdfMode } = options;
+  const source = {
+    source: active.name,
+    user: user.name,
+    account: { workspaceId: workspace, userId: user.id, region },
+    pdfMode
+  };
+  if (archive)
+    requireValid(
+      archive.account.workspaceId === workspace && archive.account.userId === user.id,
+      "Use the original Clockify workspace and user for this import."
+    );
   // Always verify the active account again before reusing any completed pages.
   options.signal.throwIfAborted();
   const cache = await options.checkpoint?.(source);
-  const { list, get } = reader(key, options, region, cache);
+  const { list, get, pdf } = reader(key, options, region, cache);
   const defaultCurrency = active.currencies?.find((c) => c.isDefault)?.code ?? active.hourlyRate?.currency;
   const rows: ImportRow[] = [];
   const warnings: string[] = [];
@@ -287,7 +323,7 @@ export async function readClockify(key: string, options: Options): Promise<Clock
     if (!canReadItems) continue;
     progress?.(
       `Matching time to invoices · ${index + 1} of ${numbers.size}`,
-      75 + Math.floor((20 * index) / numbers.size)
+      70 + Math.floor((15 * index) / numbers.size)
     );
     const path = `workspaces/${workspace}/invoices/${invoice.id}`;
     options.signal.throwIfAborted();
@@ -315,7 +351,20 @@ export async function readClockify(key: string, options: Options): Promise<Clock
     }
   }
 
-  progress?.("Preparing your review…", 95);
+  // Fetch optional documents last so a rate limit cannot interrupt the
+  // records or the invoice links used to identify previously billed hours.
+  const stored = new Set(archive?.savedIds);
+  const pdfs =
+    pdfMode === "skip"
+      ? []
+      : await readInvoicePdfs(
+          (invoices ?? []).map((invoice) => invoice.id).filter((id) => !stored.has(id)),
+          (id) => pdf(workspace, id),
+          options.signal,
+          warnings,
+          progress
+        );
+  progress?.("Preparing your review…", 98);
   for (const entry of entries) {
     if (!entry.timeInterval.end) {
       warnings.push("A running timer was left in Clockify. Stop it there before importing that entry.");
@@ -335,7 +384,10 @@ export async function readClockify(key: string, options: Options): Promise<Clock
       ...fields,
       memo: entry.description ?? "",
       person: user.email || user.name,
-      task: task ?? entry.taskId ?? undefined,
+      task,
+      // Only names can supply missing task text. Retain an unresolved ID
+      // privately so older imports can still be recognized on retry.
+      unresolvedTaskId: !task && entry.taskId ? entry.taskId : undefined,
       start,
       end,
       seconds: end - start,
@@ -347,5 +399,5 @@ export async function readClockify(key: string, options: Options): Promise<Clock
     });
   }
   progress?.("Preview ready", 100);
-  return { ...source, rows, warnings };
+  return { ...source, rows, warnings, pdfs };
 }

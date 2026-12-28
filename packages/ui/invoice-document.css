@@ -199,7 +199,6 @@
 
 .invoice-paper .paper-payment {
   margin-top: 0.6em;
-  color: var(--provider-accent, var(--ink));
 }
 .invoice-paper .paper-payment a {
   color: inherit;
@@ -231,14 +230,10 @@
   .invoice-paper [data-payment-block],
   .invoice-paper .paper-address {
     position: relative;
-    outline: 1px dashed var(--provider-accent, var(--control-edge));
+    outline: 1px dashed var(--control-edge);
     outline-offset: 0.48em;
     border-radius: 3px;
     scroll-margin-block: 35px 80px;
-  }
-  .invoice-paper [data-document-block],
-  .invoice-paper [data-payment-block] {
-    cursor: grab;
   }
   .invoice-paper [data-payment-block] {
     margin: 1.3em 0.5em 0.55em;
@@ -255,14 +250,10 @@
     border: 0;
     padding: 0.45em;
   }
-  .invoice-paper
-    :is([data-document-block], [data-payment-block], .paper-address):is(:hover, :focus-within, [data-dropping]) {
+  .invoice-paper :is([data-document-block], [data-payment-block], .paper-address):is(:hover, :focus-within) {
     outline-style: solid;
-    outline-color: var(--provider-accent, var(--accent));
+    outline-color: var(--accent);
     background-color: var(--bg);
-  }
-  .invoice-paper [data-dropping] {
-    outline-width: 2px;
   }
   .invoice-paper .paper-tools,
   .invoice-paper .paper-edit {

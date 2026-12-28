@@ -1,7 +1,7 @@
 import { component$, Fragment, sync$, useComputed$, useSignal, useTask$, useVisibleTask$ } from "@qwik.dev/core";
 import type { Entry } from "../../../../packages/contracts/index.ts";
 import type { HistoryRange } from "../../../../packages/contracts/extension.ts";
-import { duration } from "../../../../packages/tracking/index.ts";
+import { duration, taskText } from "../../../../packages/tracking/index.ts";
 import { Appearance, type Theme } from "../../../../packages/ui/appearance.tsx";
 import { logo, now, target, tick, workFrom, type Send } from "../../../../packages/ui/common.tsx";
 import { ArrowSquareOut, CaretDown, Clock, CurrencyDollar, Icon, Play } from "../../../../packages/ui/icon.tsx";
@@ -45,7 +45,7 @@ const SessionRow = component$(({ group, dayEnd, project, active, send }: RowProp
   const expanded = useSignal(false);
   const { parts, seconds } = group;
   const { entry } = parts[0];
-  const title = entry.memo.trim() || "Untitled";
+  const title = taskText(entry) || "Untitled";
   const multiple = parts.length > 1;
   const action = active ? "Switch" : "Resume";
   return (

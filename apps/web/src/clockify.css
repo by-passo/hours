@@ -1,4 +1,4 @@
-.setup:has(.clockify-tree) {
+.setup:has(.import-overview, .import-tree) {
   --setup-width: clamp(585px, 100vw - 170px, 704px);
 }
 .clockify {
@@ -206,10 +206,6 @@
   .clockify-source p {
     margin: 6px 0;
   }
-  .import-tally {
-    font-size: 13px;
-    font-weight: 550;
-  }
   details {
     margin: 12px 0;
     font-size: 13px;
@@ -224,20 +220,6 @@
   }
   details p {
     font-size: 13px;
-  }
-  .import-conflicts {
-    padding: 8px 12px;
-    background: var(--soft);
-    border-radius: 10px;
-  }
-  .import-conflicts .import-scroll > div {
-    padding-block: 9px;
-  }
-  .import-audit {
-    margin: 12px 0;
-  }
-  .import-audit details {
-    margin: 0;
   }
   .import-preview {
     margin-top: 20px;
@@ -264,38 +246,6 @@
   .import-row + .import-row,
   .import-scroll > div + div {
     border-top: 1px solid var(--line);
-  }
-  .import-audit {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: space-between;
-    gap: 6px;
-  }
-  .import-audit details[open] {
-    flex-basis: 100%;
-  }
-  .import-exception {
-    background: light-dark(#fff1d9, #3b2a15);
-    color: light-dark(#7d3d03, #ffd18e);
-    border-radius: 12px;
-    padding: 14px;
-    margin-top: 14px;
-    font-size: 13px;
-  }
-  .import-exception p {
-    color: inherit;
-    font-size: 13px;
-    margin: 4px 0 9px;
-  }
-  .import-exception button {
-    color: inherit;
-    background: transparent;
-    text-decoration: underline;
-    text-underline-offset: 3px;
-    border: 0;
-    padding: 0;
-    font-weight: 600;
-    margin-inline-end: 15px;
   }
   details.import-history {
     border-top: 1px solid var(--line);

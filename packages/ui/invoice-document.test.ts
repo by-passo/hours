@@ -71,6 +71,24 @@ test("drafts and incomplete issue snapshots do not expose a print action", async
   }
 });
 
+test("payment descriptions keep the invoice palette and a working link", async () => {
+  const html = await preview({
+    ...invoice,
+    paymentLinks: [
+      {
+        kind: "payment",
+        provider: "Example",
+        url: "https://example.test/pay",
+        color: "#eb38a6",
+        template: "Pay by card at {link}"
+      }
+    ]
+  });
+  expect(html).toContain("Pay by card at");
+  expect(html).toContain('href="https://example.test/pay"');
+  expect(html).not.toContain("--provider-");
+});
+
 test("the language and standalone HTTPS links belong to the invoice, not a live client profile", async () => {
   const html = await preview({
     ...invoice,

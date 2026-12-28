@@ -45,9 +45,11 @@
 .ui-tabs {
   display: flex;
   flex-wrap: wrap;
+  gap: 2px;
   width: fit-content;
   max-width: 100%;
   padding: 3px;
+  border: 1px solid var(--line);
   border-radius: 9px;
   background: var(--soft);
 }
@@ -59,7 +61,8 @@
   background: transparent;
   color: var(--muted);
   font-size: 12px;
-  font-weight: 550;
+  /* Keep segment widths stable when the selected button changes. */
+  font-weight: 600;
   line-height: 1.3;
   overflow-wrap: anywhere;
 }
@@ -69,12 +72,14 @@
 .ui-tabs button[aria-pressed="true"] {
   background: var(--card);
   color: var(--accent);
-  font-weight: 600;
-  box-shadow: inset 0 0 0 1px var(--muted);
+  box-shadow:
+    0 1px 4px #2c180020,
+    inset 0 0 0 1px #2b19030c;
 }
 .ui-tabs[data-variant="underline"] {
   padding: 0;
   gap: 3px 17px;
+  border: 0;
   background: transparent;
 }
 .ui-tabs[data-variant="underline"] button {
@@ -84,6 +89,9 @@
   border-radius: 0;
   background: transparent;
   box-shadow: none;
+}
+.ui-tabs[data-variant="underline"] button[aria-pressed="false"] {
+  font-weight: 550;
 }
 .ui-tabs[data-variant="underline"] button[aria-pressed="true"] {
   border-color: var(--accent);
@@ -159,8 +167,7 @@
   font-size: 17px;
 }
 @media (max-width: 400px) {
-  .ui-heading .ui-actions,
-  .ui-tabs[data-variant="segmented"] {
+  .ui-heading .ui-actions {
     width: 100%;
   }
   .ui-actions input[type="search"] {
@@ -168,9 +175,7 @@
     min-width: 95px;
   }
   .ui-tabs[data-variant="segmented"] button {
-    flex: 1;
-    padding-inline: 3px;
-    font-size: 11px;
+    padding-inline: 6px;
   }
   .ui-tabs[data-variant="underline"] {
     gap: 1px 11px;

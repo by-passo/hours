@@ -27,7 +27,7 @@ export const keyGuide: GuideContent = {
     {
       art: "invoices",
       title: "Billing history",
-      summary: "Review available invoices, balances and linked time without creating new charges."
+      summary: "Review invoices, balances and linked time. Save available PDFs privately in Invoices."
     }
   ]
 };

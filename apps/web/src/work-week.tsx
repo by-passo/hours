@@ -7,7 +7,7 @@ import {
   type Project,
   type Workspace
 } from "../../../packages/contracts/index.ts";
-import { duration } from "../../../packages/tracking/index.ts";
+import { duration, taskText } from "../../../packages/tracking/index.ts";
 import { ProjectChip } from "../../../packages/ui/primitives.tsx";
 
 export type Part = {
@@ -67,8 +67,8 @@ export function workWeek(
 export function dayGroups(parts: Part[]) {
   const groups = new Map<string, Part[]>();
   for (const part of parts) {
-    const { id, memo, rate, project, billable, invoice, end } = part.entry;
-    const title = memo.trim();
+    const { id, rate, project, billable, invoice, end } = part.entry;
+    const title = taskText(part.entry);
     const key =
       title && title !== "Untitled entry" && end !== null
         ? JSON.stringify([title, project, rate, billable, invoice])

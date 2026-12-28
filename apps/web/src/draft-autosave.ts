@@ -3,7 +3,7 @@ import type { InvoiceDraft } from "../../../packages/contracts/index.ts";
 type Target = NonNullable<InvoiceDraft["draft"]>;
 export type SaveDraft = (input: InvoiceDraft, operation: string) => Promise<Target>;
 export type InvoiceGuard = { leave?: () => Promise<boolean> };
-export type DraftStatus = { state: "pending" | "saving" | "saved" | "blocked" | "failed"; message: string };
+export type DraftStatus = { state: "pending" | "saving" | "saved" } | { state: "blocked" | "failed"; message: string };
 
 // Only one request can own a draft revision. Keep the exact request until
 // acknowledged, but replace any queued keystrokes with the latest form.
@@ -30,7 +30,7 @@ export function draftAutosave(
       report({ state: "blocked", message: `Draft not saved. ${blocked}` });
       return;
     }
-    report({ state: "pending", message: "Unsaved changes" });
+    report({ state: "pending" });
     timer = setTimeout(flush, 600);
   }
 
@@ -46,7 +46,7 @@ export function draftAutosave(
         latest = undefined;
       }
       if (!pending) break;
-      report({ state: "saving", message: "Saving draft…" });
+      report({ state: "saving" });
       try {
         draft = await save(pending.input, pending.operation);
       } catch (error) {
@@ -62,7 +62,7 @@ export function draftAutosave(
       held = selected;
       pending = undefined;
     }
-    if (draft) report({ state: "saved", message: "Draft saved" });
+    if (draft) report({ state: "saved" });
     return true;
   }
 

@@ -130,3 +130,23 @@ test("shared project charts keep a common axis without losing each project's sch
   expect(monthly[0].periods.at(-1)?.from).toBe("2026-03-01");
   expect(monthly[0].hours).toEqual(mixed[0].detail?.hours);
 });
+
+test("the portal Tasks list uses the frozen captions of the issued invoice", () => {
+  const w = workspace();
+  const invoice = w.invoices[0];
+  invoice.lines[0].description = invoice.description;
+  invoice.display = {
+    mode: "grouped",
+    primary: "task",
+    fields: [],
+    rows: [
+      { id: "secret-entry-1", seconds: 1800, label: "Review" },
+      { id: "secret-entry-2", seconds: 1800, label: "Research" }
+    ]
+  };
+  const data = portalData(w, "client", at, true);
+  const captions = data.invoices[0].lines.map((line) => line.description);
+  expect(captions).toEqual(["Review", "Research"]);
+  expect(data.progress!.projects.map((project) => project.tasks[0].description)).toEqual(captions);
+  expect(JSON.stringify(data)).not.toMatch(/Private|secret|entryIds/);
+});

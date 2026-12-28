@@ -2,6 +2,7 @@ import { component$, useConstant, useSignal, useVisibleTask$ } from "@qwik.dev/c
 import type { Client, Workspace } from "../../../packages/contracts/index.ts";
 import { formHandler, type Send } from "../../../packages/ui/common.tsx";
 import { Icon, Plus } from "../../../packages/ui/icon.tsx";
+import { SearchPicker } from "../../../packages/ui/search-picker.tsx";
 import { BillingAddressFields, readAddress } from "./billing-address.tsx";
 import { IssuerForm } from "./settings.tsx";
 import "./clients.css";
@@ -95,39 +96,58 @@ export const InvoiceAddress = component$(({ w, client, send, close$ }: Props) =>
   );
 });
 
-export const InvoiceSetup = component$(({ w, client, send }: { w: Workspace; client: string; send: Send }) => {
-  const editing = useSignal<string>();
+export type InvoiceSetup = { business: boolean; missing: Client[]; message: string };
+
+export function invoiceSetup(w: Workspace, client: string): InvoiceSetup | undefined {
   const missing = w.clients.filter((c) => (!client || client === c.id) && !c.address && c.currency);
   const business = !w.issuer.name || !w.billingProfile?.address;
-  if (!editing.value && !business && !missing.length) return null;
+  if (!business && !missing.length) return;
+  if (!missing.length) return { business, missing, message: "Add your billing details." };
+  const addresses = missing.length === 1 ? "a client address" : `${missing.length} client addresses`;
+  return { business, missing, message: business ? `Add your details and ${addresses}.` : `Add ${addresses}.` };
+}
+
+type SetupProps = {
+  setup: InvoiceSetup;
+  edit$: (client?: Client) => void;
+};
+
+export const InvoiceSetupActions = component$(({ setup, edit$ }: SetupProps) => {
+  const { business, missing } = setup;
   return (
-    <section class="invoice-setup" aria-label="Invoice setup">
-      <div>
-        <h2>Set up invoicing</h2>
-        <small>Save your billing details once. You can edit either address from the invoice preview.</small>
-      </div>
-      <div class="setup-address-actions">
-        {business && (
-          <button aria-haspopup="dialog" onClick$={() => (editing.value = "issuer")}>
-            <Icon icon={Plus} size={14} />
-            Bill from
-          </button>
-        )}
-        {missing.map((c) => (
-          <button key={c.id} aria-haspopup="dialog" onClick$={() => (editing.value = c.id)}>
-            <Icon icon={Plus} size={14} />
-            Bill to · {c.name}
-          </button>
-        ))}
-      </div>
-      {editing.value && (
-        <InvoiceAddress
-          w={w}
-          send={send}
-          client={w.clients.find((c) => c.id === editing.value)}
-          close$={() => (editing.value = undefined)}
+    <>
+      {business && (
+        <button type="button" aria-haspopup="dialog" onClick$={() => edit$()}>
+          <Icon icon={Plus} size={14} />
+          Bill from
+        </button>
+      )}
+      {missing.length === 1 && (
+        <button type="button" aria-haspopup="dialog" onClick$={() => edit$(missing[0])}>
+          <Icon icon={Plus} size={14} />
+          <span class="billing-recipient" title={missing[0].name}>
+            Bill to · {missing[0].name}
+          </span>
+        </button>
+      )}
+      {missing.length > 1 && (
+        <SearchPicker
+          compact
+          label="Choose client"
+          list="Billing clients"
+          placeholder="Search clients"
+          selected={{ id: "", label: "Bill to" }}
+          matches={(query) =>
+            missing
+              .filter((client) => client.name.toLowerCase().includes(query.trim().toLowerCase()))
+              .map((client) => ({ id: client.id, label: client.name, detail: client.currency ?? undefined }))
+          }
+          change$={(id) => {
+            const client = missing.find((item) => item.id === id);
+            if (client) edit$(client);
+          }}
         />
       )}
-    </section>
+    </>
   );
 });

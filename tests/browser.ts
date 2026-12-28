@@ -391,7 +391,7 @@ try {
   await approve.getByRole("button", { name: "Allow connection" }).click();
   await approve.getByText("Connection approved").waitFor();
   await approve.close();
-  await popup.getByLabel("Description").fill("Private task");
+  await popup.getByLabel("Task", { exact: true }).fill("Private task");
   const strip = popup.getByRole("group", { name: "Recent days" });
   assert.equal(await strip.getByRole("button").count(), 7);
   await popup.getByRole("region", { name: "Entries by date" }).waitFor();
@@ -504,11 +504,13 @@ try {
   assert.equal(await card.getByText("Monthly · 1st").count(), 0);
   await card.getByRole("button", { name: "Invoices" }).click();
   await page.getByRole("button", { name: "Filter by client: Example client · USD" }).waitFor();
-  await button("Bill from").click();
+  const invoiceSetup = page.getByRole("region", { name: "Invoice setup" });
+  await invoiceSetup.getByRole("button", { name: "Bill from" }).click();
   const billing = page.getByRole("dialog", { name: /Bill from/ });
   await billing.getByLabel("Street address").fill("Business details");
   await button("Save address").click();
   await billing.waitFor({ state: "hidden" });
+  await invoiceSetup.waitFor({ state: "hidden" });
   await page.getByRole("button", { name: "New invoice" }).click();
   await button("This month").waitFor();
   const description = page.getByLabel("Public description", { exact: true });
@@ -518,7 +520,6 @@ try {
   await page.getByText("Draft saved", { exact: true }).waitFor();
   await page.reload();
   await button("Set payment").click();
-  await page.getByRole("button", { name: "Payment", exact: true }).click();
   await button("Edit bill to").getByText("Example address").waitFor();
   await button("Edit bill from").getByText("Business details").waitFor();
   await page.getByRole("combobox", { name: "Due date" }).getByText("20 days from today").waitFor();
@@ -561,7 +562,7 @@ try {
   await page.getByText("No connections.").waitFor();
   await popup.reload();
   await popup.getByRole("button", { name: "Connect to Passo Hours" }).waitFor();
-  assert.equal(await popup.getByLabel("Description").count(), 0);
+  assert.equal(await popup.getByLabel("Task", { exact: true }).count(), 0);
   assert(await popup.evaluate(() => !localStorage.device && !localStorage.token));
   await button("Workspace").click();
   assert.equal(await page.getByText("Client portal").count(), 0);

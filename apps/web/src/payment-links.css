@@ -1,0 +1,159 @@
+.payment-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.payment-options,
+.clipboard-control {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.payment-chip,
+.payment-suggestion {
+  min-width: 0;
+  max-width: 100%;
+}
+.payment-chip,
+.payment-options .suggested-link {
+  display: inline-flex;
+  align-items: stretch;
+  border-radius: 10px;
+  background: var(--card);
+  border: 1px dashed var(--control-edge);
+  color: var(--muted);
+  user-select: none;
+}
+.payment-chip[data-included] {
+  background: var(--provider-fill);
+  color: var(--provider-text);
+  border: 1px solid var(--provider-accent);
+}
+.payment-chip[data-dropping] {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.payment-chip button,
+.payment-options .suggested-link,
+.invoice-form .payment-options .select-trigger,
+.clipboard-control button {
+  min-height: 36px;
+  padding: 6px 10px;
+  font-size: 13px;
+  font-weight: 560;
+}
+.payment-chip button {
+  color: inherit;
+  background: transparent;
+  border: 0;
+}
+.payment-chip button[aria-pressed],
+.payment-options .suggested-link {
+  text-align: left;
+  padding-left: 6px;
+  overflow-wrap: anywhere;
+}
+.payment-chip button[aria-pressed] {
+  cursor: grab;
+  border-radius: 9px 0 0 9px;
+}
+.payment-chip button[aria-pressed]:active {
+  cursor: grabbing;
+}
+.payment-chip .payment-link-edit {
+  flex: none;
+  border-radius: 0 9px 9px 0;
+  border-left: 1px solid color-mix(in srgb, currentColor 24%, transparent);
+  padding: 6px 8px;
+}
+.payment-chip button:focus-visible {
+  outline-offset: -3px;
+  outline-color: currentColor;
+}
+.payment-chip button:hover {
+  background: color-mix(in srgb, currentColor 9%, transparent);
+}
+.payment-options .provider-icon,
+.provider-placeholder {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+}
+.provider-placeholder {
+  background: var(--line);
+}
+.payment-suggestion .suggested-link:enabled {
+  border-color: var(--provider-accent);
+  color: var(--ink);
+  background: color-mix(in srgb, var(--provider-fill) 9%, var(--card));
+}
+.payment-suggestion .suggested-link:hover {
+  border-style: solid;
+}
+.clipboard-control button {
+  color: var(--muted);
+  background: transparent;
+  font-size: 12px;
+  border-style: dashed;
+  border-color: var(--control-edge);
+}
+.clipboard-control button:is(:hover, [aria-pressed="true"]) {
+  color: var(--ink);
+  background: var(--soft);
+}
+.clipboard-control small {
+  flex: 1 1 210px;
+  line-height: 1.4;
+}
+.instruction-dialog .remove-link {
+  margin-right: auto;
+}
+@media (pointer: coarse) {
+  .payment-options button,
+  .invoice-form .payment-options .select-trigger,
+  .clipboard-control button {
+    min-height: 44px;
+  }
+  .payment-chip .payment-link-edit {
+    min-width: 44px;
+  }
+}
+@media (forced-colors: active) {
+  .payment-chip[data-included] {
+    border: 2px solid Highlight;
+  }
+}
+@media screen and (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  .payment-options {
+    container-type: inline-size;
+  }
+  .payment-suggestion {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    overflow: clip;
+    transform-origin: left center;
+    transition:
+      grid-template-columns 230ms var(--motion-ease),
+      transform 210ms var(--motion-ease),
+      opacity 150ms ease-out;
+    @starting-style {
+      grid-template-columns: minmax(0, 0fr);
+      transform: scale(0.75);
+      opacity: 0;
+    }
+  }
+  .payment-suggestion > button {
+    /* Reveal a full-size label. Rewrapping it at every frame would push
+       the rest of the form down while the button opens. */
+    width: max-content;
+    max-width: 100cqi;
+    outline-offset: -3px;
+  }
+  .payment-chip {
+    transition:
+      background-color 150ms ease-out,
+      color 150ms ease-out,
+      border-color 150ms ease-out;
+  }
+}

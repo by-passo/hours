@@ -38,7 +38,7 @@ body:has(.import-dialog[open]) {
   padding: 0;
   overflow: hidden;
 }
-.import-dialog:has(.clockify-tree) {
+.import-dialog:has(.import-overview, .import-tree) {
   --dialog-width: 740px;
 }
 .import-dialog > header {

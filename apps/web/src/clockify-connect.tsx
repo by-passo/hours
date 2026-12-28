@@ -3,6 +3,7 @@ import { clockifyRegion, Invalid, type ClockifyRegion } from "../../../packages/
 import {
   readClockify,
   regions,
+  type ClockifyArchive,
   type ClockifyCheckpoint,
   type ClockifySource,
   type ClockifyPreview
@@ -18,6 +19,7 @@ type Props = {
   reading: Signal<boolean>;
   resume?: ClockifySource;
   previousRegion?: ClockifyRegion;
+  archive?: ClockifyArchive;
 };
 
 const regionOptions = [
@@ -25,13 +27,15 @@ const regionOptions = [
   ...Object.entries(regions).map(([id, label]) => ({ id, label }))
 ];
 
-export const ClockifyConnect = component$(({ preview$, previousRegion, checkpoint$, reading, resume }: Props) => {
+export const ClockifyConnect = component$((props: Props) => {
+  const { preview$, previousRegion, archive, checkpoint$, reading, resume } = props;
   const id = useId();
   const running = useSignal<AbortController>();
   const progress = useSignal("");
   const percent = useSignal(0);
   const error = useSignal("");
   const region = useSignal("auto");
+  const files = useSignal(resume?.pdfMode === "skip" ? "skip" : "include");
   useTask$(({ cleanup }) => cleanup(() => running.value?.abort()));
 
   if (running.value)
@@ -57,7 +61,7 @@ export const ClockifyConnect = component$(({ preview$, previousRegion, checkpoin
           left off.
         </p>
       ) : (
-        <p>Preview clients, projects and invoices from your active workspace, plus your own time and tasks.</p>
+        <p>Preview clients, projects, invoices and your own time. Available invoice PDFs are included by default.</p>
       )}
       <form
         autocomplete="off"
@@ -78,6 +82,8 @@ export const ClockifyConnect = component$(({ preview$, previousRegion, checkpoin
               signal: controller.signal,
               region: region.value === "auto" ? undefined : clockifyRegion.parse(region.value),
               previousRegion,
+              archive,
+              pdfMode: files.value === "skip" ? "skip" : "include",
               checkpoint: checkpoint$,
               progress: (message, completed) => {
                 progress.value = message;
@@ -127,6 +133,19 @@ export const ClockifyConnect = component$(({ preview$, previousRegion, checkpoin
             <small>
               This is where Clockify stores your workspace, not your location. Leave it on Automatic unless Clockify
               shows a specific region in Workspace settings → Security.
+            </small>
+            <Select
+              label="Invoice PDFs"
+              showLabel
+              value={files.value}
+              options={[
+                { id: "include", label: "Include available PDFs" },
+                { id: "skip", label: "Skip PDFs" }
+              ]}
+              change$={(id) => (files.value = id)}
+            />
+            <small>
+              Each missing PDF uses one additional request. Copies are private and can include billing details.
             </small>
           </details>
         </div>

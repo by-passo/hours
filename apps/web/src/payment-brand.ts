@@ -1,4 +1,16 @@
-import type { PaymentLink } from "../../../packages/contracts/invoice.ts";
+import { getDomain } from "tldts";
+import { invoiceLink, type PaymentLink } from "../../../packages/contracts/invoice.ts";
+
+// The registrable domain can have a multi-part suffix, such as com.br.
+// The full destination stays separate from this public branding request.
+export function paymentSite(url: string) {
+  if (url.length > 2048 || !invoiceLink(url)) return;
+  const domain = getDomain(new URL(url).hostname);
+  if (!domain) return;
+  const name = domain.split(".")[0];
+  const provider = domain === "higlobe.com" ? "HiGlobe" : name[0].toUpperCase() + name.slice(1, 60);
+  return { domain, provider };
+}
 
 export function fallbackColor(kind: PaymentLink["kind"], host: string) {
   if (/(^|\.)higlobe\.com$/.test(host)) return "#f058a6";
@@ -47,4 +59,14 @@ export async function sampleIcon(source: string) {
   context.drawImage(image, 0, 0, 32, 32);
   const color = dominantColor(context.getImageData(0, 0, 32, 32).data);
   if (color) return { icon: tile.toDataURL("image/png"), color };
+}
+
+export async function findBrand(domain: string, icon: (host: string) => Promise<string | undefined>) {
+  try {
+    const source = await icon(domain);
+    return source ? await sampleIcon(source) : undefined;
+  } catch {
+    // An unavailable or unreadable icon must never block a payment link.
+    return;
+  }
 }

@@ -200,7 +200,17 @@ try {
   await button("Cancel").click();
 
   await page.setViewportSize({ width: 1200, height: 800 });
+  await issue.click();
+  await page.getByRole("option", { name: "Tomorrow", exact: true }).click();
   await page.getByLabel("Payment instructions", { exact: true }).fill("Transfer");
+  const form = page.getByRole("region", { name: "Invoice form" });
+  await form.evaluate((el) => (el.scrollTop = el.scrollHeight));
+  assert((await issue.boundingBox())!.y < (await form.boundingBox())!.y);
+  await button("Create invoice").click();
+  await page.getByRole("alert").filter({ hasText: "future issue date" }).waitFor();
+  assert((await issue.boundingBox())!.y > (await form.boundingBox())!.y);
+  await issue.click();
+  await page.getByRole("option", { name: "Today", exact: true }).click();
   page.once("dialog", (dialog) => dialog.accept());
   await button("Create invoice").click();
   await page.getByText("Record payment", { exact: true }).click();

@@ -25,8 +25,8 @@ export const WorkspaceData = component$(({ w, read$, restore$, openImport$ }: Wo
       <h2>Workspace data</h2>
       <p>Keep a private copy of your settings, clients, projects, time, invoices, payments and import history.</p>
       <small>
-        The JSON file is not encrypted. It includes private notes and billing details, but not original PDFs, your login
-        or connected apps.
+        The JSON file is unencrypted and includes private notes and billing details. It excludes PDFs, your login and
+        connected apps. Download imported PDFs separately from Invoices.
       </small>
       <button
         disabled={busy.value || running}

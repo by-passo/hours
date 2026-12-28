@@ -60,11 +60,22 @@ try {
   let current = structuredClone(w);
   const saves: InvoiceDraft[] = [];
   const applied = new Map<string, unknown>();
+  let confirmSave!: () => void;
+  const firstSave = new Promise<void>((resolve) => {
+    confirmSave = resolve;
+  });
   let loseResponse = false;
+  const icons: string[] = [];
+  let releaseIcon!: () => void;
+  const holdIcon = new Promise<void>((resolve) => {
+    releaseIcon = resolve;
+  });
   await page.route("**/api/member", async (route) => {
     const { action, input, operation } = route.request().postDataJSON();
     if (action === "payment_icon") {
       assert.equal(input.includes("/"), false);
+      icons.push(input);
+      if (input === "example.com.br") await holdIcon;
       return route.fulfill({
         json: {
           icon: await page.evaluate(() => {
@@ -79,7 +90,10 @@ try {
       });
     }
     if (action && !applied.has(operation)) {
-      if (action === "save_invoice_draft") saves.push(input);
+      if (action === "save_invoice_draft") {
+        saves.push(input);
+        await firstSave;
+      }
       const result = billing(current, { action, input }, Date.parse("2026-12-23T12:00:00Z") / 1000);
       applied.set(operation, result);
       if (loseResponse) {
@@ -103,6 +117,7 @@ try {
   const form = page.getByRole("region", { name: "Invoice form" });
   const live = page.getByRole("region", { name: "Live invoice preview" });
   const header = page.locator(".invoice-editor .perspective-header");
+  const dates = form.getByRole("region", { name: "Invoice dates" });
   const work = page.getByRole("region", { name: "Work", exact: true });
   const payment = page.getByRole("region", { name: "Payment", exact: true });
   await live.getByRole("article").waitFor();
@@ -112,6 +127,13 @@ try {
   assert(await projectPicker.isDisabled());
   assert.equal(await button("PDF preview").count(), 0);
   const workBox = (await work.boundingBox())!;
+  const dateBox = (await dates.boundingBox())!;
+  assert(dateBox.y >= (await form.boundingBox())!.y && dateBox.y + dateBox.height < workBox.y);
+  assert.deepEqual(await form.locator(":scope > section").evaluateAll((els) => els.map((el) => el.ariaLabel)), [
+    "Invoice dates",
+    "Work",
+    "Client-facing invoice details"
+  ]);
   const previewBox = (await live.boundingBox())!;
   assert(previewBox.x >= workBox.x + workBox.width);
   assert.equal(previewBox.y, 0);
@@ -121,9 +143,16 @@ try {
   assert.equal(await header.getByRole("button").count(), 2, "Only the client and project filters stay in the header");
   const dock = page.getByRole("group", { name: "Invoice actions" });
   const create = dock.getByRole("button", { name: "Create invoice" });
-  const chips = dock.getByRole("group", { name: "Invoice sections" });
-  const chipBox = (await chips.boundingBox())!;
-  assert((await create.boundingBox())!.x > chipBox.x + chipBox.width);
+  assert.equal(await dock.getByRole("button").count(), 2);
+  assert.equal(await dock.getByRole("group", { name: "Invoice sections" }).count(), 0);
+  await dock.getByRole("button", { name: "Back to invoices" }).waitFor();
+  const saveStatus = dock.getByRole("status");
+  assert.equal(await saveStatus.innerText(), "Saves as you edit");
+  assert.equal(await saveStatus.getAttribute("aria-atomic"), "true");
+  const activeIcon = saveStatus.locator(".draft-save-icon > [data-active]");
+  assert.equal(await activeIcon.evaluate((el) => getComputedStyle(el).opacity), "1");
+  const saveMotion = () => activeIcon.evaluate((el) => getComputedStyle(el).transitionDuration);
+  assert.notEqual(await saveMotion(), "0s");
   const initialDock = (await dock.boundingBox())!;
   assert(initialDock.x > headerBox.x && initialDock.x + initialDock.width < previewBox.x);
   assert(initialDock.y > previewBox.height - 120 && initialDock.y + initialDock.height < previewBox.height);
@@ -183,30 +212,41 @@ try {
   assert(Math.abs((await live.boundingBox())!.width - resized) < 1);
   await page.emulateMedia({ reducedMotion: "reduce" });
   assert.equal(await gripMotion(), "0s");
+  assert.equal(await saveMotion(), "0s");
   await divider.press("ArrowLeft");
   assert((await live.boundingBox())!.width > resized);
   await divider.press("End");
   assert.equal(Math.round((await live.boundingBox())!.width), 280);
   await divider.dblclick();
   assert(Math.abs((await live.boundingBox())!.width - previewBox.width) < 1);
-  await page.emulateMedia({ reducedMotion: "no-preference" });
-  await button("Payment").click();
-  await page.waitForFunction(() => document.querySelector(".invoice-inputs")!.scrollTop > 0);
-  await chips.getByRole("button", { name: "Payment", pressed: true }).waitFor();
+  await page.emulateMedia({ reducedMotion: "no-preference", forcedColors: "active" });
+  assert.equal(await saveMotion(), "0s");
+  await page.emulateMedia({ forcedColors: "none" });
+  await form.evaluate((el) => (el.scrollTop = el.scrollHeight));
+  assert(await form.evaluate((el) => el.scrollTop > 0));
   assert.equal((await header.boundingBox())!.y, headerTop);
   assert(Math.abs((await live.boundingBox())!.y - previewBox.y) < 2);
   assert((await clientPicker.isVisible()) && (await projectPicker.isVisible()));
   assert((await payment.isVisible()) && (await work.isVisible()));
-  await form.evaluate((el) => (el.scrollTop = el.scrollHeight));
   assert.equal((await dock.boundingBox())!.y, initialDock.y);
   const paymentBox = (await payment.boundingBox())!;
   assert(paymentBox.y + paymentBox.height < initialDock.y, "The entire payment section clears the floating dock");
-  await button("Work").click();
-  await page.waitForFunction(() => document.querySelector(".invoice-inputs")!.scrollTop === 0);
+  await form.evaluate((el) => (el.scrollTop = 0));
   assert.equal(await button("This week").count(), 0);
   assert.equal(await button("Save draft").count(), 0);
   assert.equal(saves.length, 0);
+  const writing = page.waitForRequest(
+    (request) => request.url().endsWith("/api/member") && request.postDataJSON().action === "save_invoice_draft"
+  );
   await button("Last week").click();
+  const saving = await saveStatus.getByText("Saving draft…", { exact: true }).elementHandle();
+  await writing;
+  assert(await saving.evaluate((el) => el.isConnected), "Sending the queued edit must not restart the indicator");
+  assert.equal(await saveStatus.innerText(), "Saving draft…");
+  assert.deepEqual(await dock.boundingBox(), initialDock);
+  confirmSave();
+  await saveStatus.getByText("Draft saved", { exact: true }).waitFor();
+  assert.deepEqual(await dock.boundingBox(), initialDock);
   await page.getByText("One session starts in this period and ends later.", { exact: false }).waitFor();
   assert.equal(await page.locator(".invoice-task").count(), 0);
   await button("Review entries").click();
@@ -226,15 +266,29 @@ try {
   assert.equal(await button("Last week").getAttribute("aria-pressed"), "false");
   await from.fill("14/12/2026");
   await through.fill("20/12/2026");
-  assert.equal(await button("Last week").getAttribute("aria-pressed"), "true");
+  await page.getByRole("button", { name: "Last week", exact: true, pressed: true }).waitFor();
   await button("All weeks").click();
   const periods = page.getByRole("dialog", { name: "All weeks" });
   assert(await periods.getByRole("button", { name: /This week.*No available work/ }).isDisabled());
   await periods.getByRole("button", { name: /Last week.*00:30:00/ }).click();
   const description = page.getByRole("textbox", { name: "Public description" });
   const waitForDescription = (value: string) =>
-    page.waitForFunction((text) => document.querySelector(".description-output p")?.textContent === text, value);
+    page.waitForFunction(
+      (text) => document.querySelector(".invoice-live .invoice-public, .invoice-live tbody td")?.textContent === text,
+      value
+    );
+  assert.equal(await page.getByText("Client sees").count(), 0);
   assert.equal(await description.locator("[data-field]").count(), 2);
+  const periodField = description.getByRole("button", { name: "Period" });
+  await periodField.click();
+  await waitForDescription("Project");
+  assert.equal(await periodField.getAttribute("aria-pressed"), "false");
+  await periodField.press("Alt+ArrowLeft");
+  assert.equal(await description.locator("[data-field]").first().textContent(), "Period");
+  await periodField.press("Space");
+  await live.getByText(/2026 · Project$/).waitFor();
+  await periodField.dragTo(description.getByRole("button", { name: "Project" }));
+  await live.getByText(/^Project · Dec .*2026$/).waitFor();
   await description.fill("Work");
   await page.getByText("Draft saved", { exact: true }).waitFor();
   assert.equal(current.invoices.length, 1);
@@ -242,6 +296,7 @@ try {
   assert.equal(current.invoices[0].number, undefined);
   await button("Create invoice").click();
   await page.getByRole("alert").filter({ hasText: "payment instructions" }).waitFor();
+  assert.equal(await saveStatus.innerText(), "Draft saved");
   await description.press("Control+End");
   await button("Insert time").click();
   await waitForDescription("Work00:30:00");
@@ -264,12 +319,19 @@ try {
   await waitForDescription("A\n00:30:00Services");
   await description.fill("Work");
   await button("Insert time").dragTo(live.locator(".paper-work-region"));
-  await waitForDescription("Work00:30:00");
-  await description.fill("Work");
-  await button("Payment").click();
+  await waitForDescription("Work");
   const instructions = page.getByLabel("Payment instructions", { exact: true });
+  const addInstruction = async (name: string) => {
+    await page.getByRole("combobox", { name: "Add instruction" }).click();
+    await page.getByRole("option", { name, exact: true }).click();
+  };
   assert.equal(await button("Português").getAttribute("aria-pressed"), "true");
-  await button("Pix link").click();
+  assert.equal(await form.getByRole("heading", { name: "Payment instructions" }).locator("[draggable]").count(), 0);
+  const addMenu = form.getByRole("combobox", { name: "Add instruction" });
+  await addMenu.click();
+  assert.equal(await form.locator('[role="option"] small:visible').count(), 5);
+  await addMenu.press("Escape");
+  await addInstruction("Pix link");
   const dialog = page.locator(".instruction-dialog");
   await dialog.getByLabel("Pix URL").pressSequentially("https://pay.example.test/one", { delay: 15 });
   await dialog.getByLabel("BRL per USD").fill("5.10");
@@ -286,7 +348,7 @@ try {
   await button("Add link").click();
   await dialog.waitFor({ state: "hidden" });
   await live.getByRole("link").waitFor();
-  await button("Direct Pix transfer").click();
+  await addInstruction("Direct Pix transfer");
   await dialog.getByLabel("Pix key").fill("test-key");
   await dialog.getByLabel("Recipient").fill("Example Studio");
   await dialog.getByLabel("Institution").fill("Test bank");
@@ -304,7 +366,7 @@ try {
   assert.equal(await instructions.evaluate((el: HTMLTextAreaElement) => el.selectionStart), prefix.length);
   assert.equal(await instructions.inputValue(), prefix + pix);
   assert.equal(saves.at(-1)?.instructions, prefix + pix);
-  await button("Time report link").click();
+  await addInstruction("Time report link");
   await dialog.getByLabel("Time report URL").fill("https://example.test/portal#private");
   await button("Add link").click();
   await dialog.getByRole("alert").waitFor();
@@ -314,19 +376,54 @@ try {
   await live.getByRole("link").nth(1).waitFor();
   const copy = await instructions.inputValue();
   assert.equal(copy, prefix + pix);
-  assert.equal(await page.locator(".payment-preview .provider-icon img").count(), 2);
+  assert.equal(await page.locator(".payment-chip .provider-icon img").count(), 2);
   assert.equal(
     await page
-      .locator(".payment-preview .payment-button")
+      .locator(".payment-chip")
       .first()
       .evaluate((el) => getComputedStyle(el).backgroundColor),
     "rgb(236, 81, 154)"
   );
   const payments = live.locator(".paper-payment a");
-  await form.locator(".payment-preview").last().dragTo(live.locator(".paper-payment").nth(1));
+  const checkPaymentInk = async () => {
+    const paper = page.getByRole("article");
+    const ink = await paper.evaluate((el) => getComputedStyle(el).color);
+    const colors = await paper
+      .locator(".paper-payment :is(p, a)")
+      .evaluateAll((elements) => elements.map((el) => getComputedStyle(el).color));
+    assert.deepEqual(colors, [ink, ink, ink, ink, ink]);
+    return ink;
+  };
+  const lightInk = await checkPaymentInk();
+  await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+  await page.waitForFunction(() => document.documentElement.dataset.systemTheme === "dark");
+  assert.notEqual(await checkPaymentInk(), lightInk);
+  const paragraphs = live.locator(".paper-payment");
+  const outline = (index: number) => paragraphs.nth(index).evaluate((el) => getComputedStyle(el).outlineColor);
+  assert.equal(await outline(1), await outline(0));
+  await paragraphs.first().hover();
+  const activeOutline = await outline(0);
+  await paragraphs.nth(1).hover();
+  assert.equal(await outline(1), activeOutline);
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.waitForFunction(() => document.documentElement.dataset.systemTheme === "light");
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  const chips = form.getByRole("group", { name: "Payment links" });
+  assert.equal(await form.getByText("Client portal preview").count(), 0);
+  const pixToggle = chips.getByRole("button", { name: "Pagar com Pix", exact: true });
+  await pixToggle.click();
+  await payments.nth(1).waitFor({ state: "detached" });
+  assert.equal(await pixToggle.getAttribute("aria-pressed"), "false");
+  assert.equal(await payments.first().textContent(), "https://reports.example.test/hours");
+  await pixToggle.click();
+  await payments.nth(1).waitFor();
+  assert.equal(await live.locator('[draggable="true"]').count(), 0);
+  await chips.locator(".payment-chip").last().dragTo(live.locator(".paper-payment").nth(1));
+  assert.equal(await payments.first().textContent(), "https://pay.example.test/one");
+  await chips.locator(".payment-chip").last().dragTo(chips.locator(".payment-chip").first());
   await live.locator(".paper-payment").nth(1).getByText("https://reports.example.test/hours").waitFor();
   assert.equal(await payments.last().textContent(), "https://pay.example.test/one");
-  await live.getByRole("button", { name: "Move Pagar com Pix up" }).click();
+  await pixToggle.press("Alt+ArrowLeft");
   await live.locator(".paper-payment").nth(1).getByText("https://pay.example.test/one").waitFor();
   await live.getByRole("button", { name: "Edit Ver relatório de horas" }).click();
   const template = dialog.getByLabel("PDF description");
@@ -343,12 +440,102 @@ try {
       .evaluate((el) => el === document.activeElement),
     "Closing the template returns focus to the edit button"
   );
+  // Simulate the clipboard in this tab only. Never read or overwrite the host clipboard.
+  const clipboard = await page.evaluateHandle(() => {
+    const permission = Object.assign(new EventTarget(), { state: "granted" });
+    const mock = Object.assign(new EventTarget(), {
+      reads: 0,
+      text: "plain text",
+      async readText() {
+        mock.reads++;
+        if (permission.state === "denied") throw new DOMException("Denied", "NotAllowedError");
+        return mock.text;
+      }
+    });
+    Object.defineProperty(navigator, "clipboard", { value: mock, configurable: true });
+    Object.defineProperty(navigator, "permissions", {
+      value: {
+        query: async () => {
+          if (permission.state === "once") throw new TypeError("One-off paste only");
+          return permission;
+        }
+      },
+      configurable: true
+    });
+    return { mock, permission };
+  });
+  const copyText = (value: string) =>
+    clipboard.evaluate(({ mock }, text) => {
+      mock.text = text;
+      mock.dispatchEvent(new Event("clipboardchange"));
+      return mock.reads;
+    }, value);
+  assert(icons.length && icons.every((domain) => domain === "example.test"));
+  const requests = icons.length;
+  const copiedURL = "https://checkout.pay.example.com.br/invoice/12?id=34#checkout";
+  assert.equal(await copyText("https://example.test/portal#private"), 0);
+  await button("Suggest copied links").click();
+  await button("Stop suggestions").waitFor();
+  await form.getByText(/Copy an HTTPS link/).waitFor();
+  await copyText(copiedURL);
+  const pending = chips.locator('[aria-busy="true"]');
+  await pending.waitFor();
+  assert(await pending.isDisabled());
+  assert.equal(await payments.count(), 2);
+  releaseIcon();
+  const suggested = chips.getByRole("button", { name: "Pagar com Example", exact: true });
+  await suggested.waitFor();
+  assert.deepEqual(icons.slice(requests), ["example.com.br"]);
+  assert.equal(await suggested.getAttribute("aria-pressed"), "false");
+  assert(await suggested.evaluate((el) => el.parentElement === el.closest(".payment-options")?.firstElementChild));
+  await page.getByText("Draft saved", { exact: true }).waitFor();
+  assert(!JSON.stringify(saves).includes(copiedURL));
+  await suggested.click();
+  await payments.nth(2).waitFor();
+  assert.equal(await payments.first().getAttribute("href"), copiedURL);
+  await suggested.click();
+  await payments.nth(2).waitFor({ state: "detached" });
+  await page.getByText("Draft saved", { exact: true }).waitFor();
+  assert.equal(saves.at(-1)?.paymentLinks?.[0]?.hidden, true);
+  // The PDF pencil must skip the hidden link ahead of the first visible one.
+  await live.getByRole("button", { name: "Edit Pagar com Pix" }).click();
+  await dialog.getByLabel("Pix URL").waitFor();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await dialog.waitFor({ state: "hidden" });
+  await suggested.click();
+  await payments.nth(2).waitFor();
+  await chips.getByRole("button", { name: "Edit Pagar com Example" }).click();
+  await button("Remove link").click();
+  await dialog.waitFor({ state: "hidden" });
+  await payments.nth(2).waitFor({ state: "detached" });
+  await copyText("https://reports.example.test/hours");
+  await copyText("https://unrelated.example.test/portal#private");
+  await clipboard.evaluate(({ permission }) => {
+    permission.state = "denied";
+    permission.dispatchEvent(new Event("change"));
+  });
+  await form.getByText(/Clipboard access is blocked/).waitFor();
+  const stopped = await copyText("https://pay.example.test/other");
+  assert.equal(await copyText(copiedURL), stopped);
+  await button("Suggest copied links").click();
+  await form.getByText(/Clipboard access is blocked/).waitFor();
+  await clipboard.evaluate(({ permission }) => {
+    permission.state = "once";
+  });
+  await button("Suggest copied links").click();
+  await button("Check clipboard").waitFor();
+  await suggested.waitFor();
+  await copyText("ordinary text");
+  assert(await suggested.isVisible());
+  await button("Check clipboard").click();
+  await suggested.waitFor({ state: "detached" });
   await live.getByRole("button", { name: "Move payment instructions up" }).click();
   await live.locator(".paper-instructions-region + .paper-note-region").waitFor();
   const article = page.getByRole("article");
   await article.getByText("Instruções de pagamento").waitFor();
   assert.equal(await article.getByRole("link").count(), 2);
   await page.emulateMedia({ media: "print" });
+  assert.equal(await checkPaymentInk(), lightInk);
   assert((await article.innerText()).includes("Office"));
   assert(!(await article.innerText()).includes("Add a note"));
   await page.emulateMedia({ media: null });
@@ -356,17 +543,13 @@ try {
     await page.screenshot({ path: `${process.env.DELTA_SCRATCH_DIR}/invoice-methods.png` });
   if (process.env.DELTA_SCRATCH_DIR)
     await page.pdf({ path: `${process.env.DELTA_SCRATCH_DIR}/sample-payment.pdf`, preferCSSPageSize: true });
-  await button("Work").click();
   await button("Review entries").click();
   await page.getByRole("checkbox", { name: /^Include 2026/ }).uncheck();
   await button("Done").click();
-  await button("Payment").click();
   await button(/^I checked the links/).waitFor();
-  await button("Work").click();
   await button("Review entries").click();
   await page.getByRole("checkbox", { name: /^Include 2026/ }).check();
   await button("Done").click();
-  await button("Payment").click();
   assert.equal(await instructions.inputValue(), copy);
   await page.getByText("Draft saved", { exact: true }).waitFor();
   const payload = saves.at(-1)!;
@@ -390,6 +573,7 @@ try {
   await note.pressSequentially("Last-minute edit", { delay: 20 });
   assert.equal(await note.inputValue(), "Last-minute edit");
   assert(await note.evaluate((el) => el === document.activeElement));
+  await saveStatus.getByText("Save unconfirmed", { exact: true }).waitFor();
   await button("Retry save").click();
   await page.getByText("Draft saved", { exact: true }).waitFor();
   assert.equal(current.invoices.length, 1);
@@ -400,6 +584,7 @@ try {
   await button("View PDF output").click();
   await live.getByText("Confirmed note").waitFor();
   assert.equal(await live.locator(".invoice-paper button, .invoice-paper textarea").count(), 0);
+  assert.equal(await checkPaymentInk(), lightInk);
   page.once("dialog", (dialog) => dialog.accept());
   await button("Create invoice").click();
   await article.getByText("TEST-2026-12-001").waitFor();
@@ -470,10 +655,26 @@ try {
   assert.equal(await description.locator("[data-field=time]").count(), 1);
   assert.equal(await instructions.inputValue(), "");
   await description.fill("My own draft");
+  await description.press("Control+End");
+  await button("Insert client").click();
+  await waitForDescription("My own draftClient");
+  const clientField = description.getByRole("button", { name: "Client", exact: true });
+  await clientField.click();
+  await waitForDescription("My own draft");
   await button("Back to invoices").click();
   await button("Set payment").click();
   await waitForDescription("My own draft");
+  assert.equal(await saveStatus.innerText(), "Private draft");
+  await page.waitForFunction(() => {
+    const target = document.querySelector(".payment-copy textarea")!.getBoundingClientRect();
+    const dock = document.querySelector(".invoice-actions")!.getBoundingClientRect();
+    return target.top > 0 && target.bottom < dock.top;
+  });
+  assert.equal(await clientField.getAttribute("aria-pressed"), "false");
+  await clientField.press("Enter");
+  await waitForDescription("My own draftClient");
   await button("Back to invoices").click();
+  await description.waitFor({ state: "hidden" });
 
   const add = (date: string, minutes: number, memo: string, price = rate) => {
     const start = Date.parse(date) / 1000;
@@ -541,7 +742,7 @@ try {
     "Review",
     "Planning"
   ]);
-  const implementation = tasks.getByRole("button", { name: /Implementation/ });
+  const implementation = tasks.getByRole("button", { name: /Implementation/, expanded: false });
   await implementation.click();
   assert.equal(await tasks.locator(".task-session").count(), 2);
   const group = tasks.getByRole("checkbox", { name: /Implementation/ });
@@ -550,6 +751,13 @@ try {
   await tasks.locator("input:indeterminate").waitFor();
   assert(await group.evaluate((el) => (el as HTMLInputElement).indeterminate));
   await tasks.locator(".invoice-task").first().getByText("$90.00", { exact: true }).waitFor();
+  await page.getByText("3 included · 1 omitted", { exact: true }).waitFor();
+  await button("Done").click();
+  await button("Last week").click();
+  await button("This week").click();
+  await button("Review entries").click();
+  await implementation.click();
+  assert(!(await firstSession.isChecked()));
   await group.check();
   await tasks
     .getByRole("checkbox", { name: /Include session/, checked: true })
@@ -576,37 +784,91 @@ try {
   }
   await page.setViewportSize({ width: 1560, height: 940 });
   await screenshot("invoice-tasks");
-  const display = page.getByRole("combobox", { name: "Display time" });
-  await display.click();
-  await page.getByRole("option", { name: /Detailed/ }).click();
+  const modes = page.getByRole("group", { name: "Invoice lines" });
   const lines = live.locator("tbody tr");
+  const captions = lines.locator("td:first-child");
+  const groupBy = page.getByRole("group", { name: "Group by" });
+  const thenBy = page.getByRole("group", { name: "Then by" });
+  await modes.getByRole("button", { name: "Grouped" }).click();
+  assert.deepEqual(await groupBy.getByRole("button").allTextContents(), ["Project", "Task", "Date"]);
+  assert.deepEqual(await thenBy.getByRole("button").allTextContents(), ["None", "Task", "Date"]);
+  await thenBy.getByRole("button", { name: "None" }).press("ArrowRight");
+  await groupBy.getByRole("button", { name: "Task" }).click();
+  await thenBy.getByRole("button", { name: "None", pressed: true }).waitFor();
+  assert.equal(await thenBy.getByRole("button", { name: "Task" }).count(), 0);
+  await groupBy.getByRole("button", { name: "Project" }).click();
+  await thenBy.getByRole("button", { name: "Task" }).click();
+  await live.getByText("Website redesign · Implementation", { exact: true }).waitFor();
+  assert.deepEqual(await captions.allTextContents(), [
+    "Website redesign · Review",
+    "Website redesign · Implementation",
+    "Website redesign · Planning"
+  ]);
+  assert.match(await lines.nth(1).innerText(), /01:30:00/);
+  await button("View PDF output").click();
+  await live.getByText("Website redesign · Planning", { exact: true }).waitFor();
+  await screenshot("invoice-grouped");
+  await button("Edit invoice preview").click();
+  await modes.getByRole("button", { name: "Grouped" }).press("ArrowLeft");
   await lines.nth(3).waitFor();
   assert.equal(await lines.count(), 4);
   assert(!/Implementation|Review|Planning/.test(await article.innerText()));
-  await page.getByRole("checkbox", { name: "User", exact: true }).check();
+  const fields = page.getByRole("group", { name: "Show in invoice" });
+  const taskField = fields.getByRole("button", { name: "Task", exact: true });
+  const dateField = fields.getByRole("button", { name: "Date", exact: true });
+  assert.deepEqual(await fields.getByRole("button").allTextContents(), ["Project", "Task", "Date", "Issuer"]);
+  await taskField.click();
+  await live.getByText("Website redesign · Review · 2026-12-21", { exact: true }).waitFor();
+  await dateField.click();
+  await live.getByText("Website redesign · Review", { exact: true }).waitFor();
+  await taskField.press("Space");
+  await live.getByText("Website redesign", { exact: true }).first().waitFor();
+  assert.equal(await captions.first().textContent(), "Website redesign");
+  assert.equal(await fields.getByRole("button").nth(1).getAttribute("aria-pressed"), "false");
+  await taskField.click();
+  await fields.getByRole("button", { name: "Issuer" }).click();
   await button("Review entries").click();
-  const entryDetails = tasks.locator(".entry-public").first();
-  await entryDetails.locator("summary").click();
-  await entryDetails.getByLabel("Entry description").pressSequentially("Public review", { delay: 20 });
-  await entryDetails.getByLabel("Tags").fill("Release");
+  assert.equal(await tasks.locator("details").count(), 0);
+  assert.equal(await tasks.getByText("Tags").count(), 0);
+  await button("Edit task: Implementation").click();
+  const override = tasks.getByLabel("Task on this invoice");
+  await override.fill("Delivery");
+  await override.press("Enter");
+  await tasks.getByText("Delivery", { exact: true }).waitFor();
+  await button("Edit task: Review").click();
+  assert.equal(await override.getAttribute("placeholder"), "Review");
+  await override.fill("Discard me");
+  await override.press("Escape");
+  await button("Edit task: Review").click();
+  assert.equal(await override.inputValue(), "Review");
+  await tasks.getByText(/Leave blank/).waitFor();
+  await page.setViewportSize({ width: 320, height: 740 });
+  await override.pressSequentially("Public review", { delay: 20 });
   await button("Done").click();
+  await tasks.waitFor({ state: "hidden" });
+  await page.setViewportSize({ width: 1560, height: 940 });
   await live.getByText(/Public review/).waitFor();
-  assert(!(await article.innerText()).includes("Release"));
-  await page.getByRole("checkbox", { name: "Tags", exact: true }).check();
-  await live.getByText(/Public review · Release/).waitFor();
+  assert.equal(await captions.filter({ hasText: "Delivery" }).count(), 2);
+  await button("Review entries").click();
+  await button("Edit task: Delivery").click();
+  await override.fill("");
+  await override.press("Enter");
+  await button("Edit task: Implementation").waitFor();
+  await button("Done").click();
+  assert.equal(await captions.filter({ hasText: "Implementation" }).count(), 2);
+  await fields.getByRole("button").last().dragTo(fields.getByRole("button").first());
+  await live.getByText("Example · Website redesign · Public review", { exact: true }).waitFor();
+  await dateField.press("Alt+ArrowLeft");
+  assert.equal(await fields.getByRole("button").nth(2).getAttribute("aria-pressed"), "false");
+  assert.equal(await captions.first().textContent(), "Example · Website redesign · Public review");
   await screenshot("invoice-detailed");
-  await page.locator(".field-pill").last().dragTo(page.locator(".field-pill").first());
-  await page.locator(".field-pill").first().getByText("User").waitFor();
-  assert.match(await lines.first().innerText(), /^Example · Website redesign/);
-  await display.click();
-  await page.getByRole("option", { name: /Grouped/ }).click();
-  await page.getByRole("combobox", { name: "Then by" }).click();
-  await page.getByRole("option", { name: "Date", exact: true }).click();
-  await lines.nth(1).waitFor();
+  await modes.getByRole("button", { name: "Grouped" }).click();
+  await live.getByText("Website redesign · Public review", { exact: true }).waitFor();
+  await thenBy.getByRole("button", { name: "Date", exact: true }).click();
+  await live.getByText("Website redesign · 2026-12-22", { exact: true }).waitFor();
   assert.equal(await lines.count(), 2);
   await live.locator(".invoice-total").getByText("$175.00", { exact: true }).waitFor();
-  await display.click();
-  await page.getByRole("option", { name: /Single item/ }).click();
+  await modes.getByRole("button", { name: "Single line" }).click();
   await lines.nth(1).waitFor({ state: "hidden" });
   await screenshot("invoice-single");
   await button("Last week").hover();
@@ -626,8 +888,8 @@ try {
   await description.fill("Services: ");
   await description.press("Control+End");
   await button("Insert time").click();
-  await button("Payment").click();
-  await button("Work").click();
+  await payment.scrollIntoViewIfNeeded();
+  await work.scrollIntoViewIfNeeded();
   assert.equal(await description.locator("[data-field=time]").count(), 1);
   await button("Review entries").click();
   await group.uncheck();
@@ -635,22 +897,34 @@ try {
   await waitForDescription("Services: 00:55:00");
   await article.getByText("Services: 00:55:00").waitFor();
   assert(!/Implementation|Review|Planning/.test(await article.innerText()));
-  await button("Work").click();
   await button("Review entries").click();
   await group.check();
   await button("Done").click();
-  await button("Payment").click();
-  await chips.getByRole("button", { name: "Payment", pressed: true }).waitFor();
-  await page.waitForFunction(() => {
-    const root = document.querySelector(".invoice-inputs")!;
-    const payment = root.querySelector('[aria-label="Payment"]')!;
-    return (
-      root.scrollHeight - root.scrollTop - root.clientHeight < 2 ||
-      Math.abs(payment.getBoundingClientRect().top - root.getBoundingClientRect().top) < 2
-    );
-  });
+  await payment.scrollIntoViewIfNeeded();
   await instructions.fill("Line of payment details\n".repeat(95) + "Last line of the preview");
   await live.getByText(/Last line of the preview/).waitFor();
+  const sheets = live.locator(".invoice-sheet");
+  async function checkSheets() {
+    await sheets.nth(1).waitFor();
+    const pages = await sheets.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().toJSON()));
+    for (const [index, sheet] of pages.entries()) {
+      assert(Math.abs(sheet.height - (sheet.width * 297) / 210) < 1, "Each page must stay A4");
+      if (index) assert(sheet.top > pages[index - 1].bottom + 8, "Separate consecutive sheets");
+    }
+    const fragments = await live
+      .locator("tr, .invoice-total, .paper-payment p")
+      .evaluateAll((els) =>
+        els.flatMap((el) => Array.from(el.getClientRects(), ({ top, bottom }) => ({ top, bottom })))
+      );
+    for (const { top, bottom } of fragments) {
+      assert(
+        pages.some((sheet) => top > sheet.top && bottom < sheet.bottom),
+        "No content crosses a page gap"
+      );
+    }
+    return pages;
+  }
+  await checkSheets();
   const scrollBefore = await form.evaluate((el) => el.scrollTop);
   await live.evaluate((el) => (el.scrollTop = el.scrollHeight));
   assert(await live.evaluate((el) => el.scrollTop > 0));
@@ -658,8 +932,8 @@ try {
   const pdf = await page.pdf({ preferCSSPageSize: true });
   assert((pdf.toString("latin1").match(/\/Type\s*\/Page\b/g) ?? []).length >= 2);
   await instructions.fill("Transfer");
-  await button("Work").click();
-  await page.waitForFunction(() => document.querySelector(".invoice-inputs")!.scrollTop === 0);
+  await sheets.nth(1).waitFor({ state: "detached" });
+  await form.evaluate((el) => (el.scrollTop = 0));
   for (const width of [390, 320]) {
     await page.setViewportSize({ width, height: 850 });
     assert(await page.locator(".invoice-editor").evaluate((el) => el.clientHeight === innerHeight));
@@ -667,9 +941,10 @@ try {
     assert(await divider.isHidden());
     assert(await header.evaluate((el) => el.scrollWidth <= el.clientWidth));
     const action = (await create.boundingBox())!;
-    const sections = (await chips.boundingBox())!;
-    assert(action.x > sections.x + sections.width);
-    assert(Math.abs(action.y + action.height / 2 - sections.y - sections.height / 2) < 2);
+    const status = (await saveStatus.boundingBox())!;
+    assert(action.x > status.x + status.width);
+    assert(Math.abs(action.y + action.height / 2 - status.y - status.height / 2) < 2);
+    assert((await dates.boundingBox())!.y < (await work.boundingBox())!.y);
     assert(
       await shortcuts.evaluateAll(
         (els) => els.length >= 2 && new Set(els.map((el) => el.getBoundingClientRect().y)).size === 1
@@ -689,8 +964,7 @@ try {
     const bottomDock = (await dock.boundingBox())!;
     assert(bottomDock.y + bottomDock.height <= 850);
     assert(sheet.y >= headerTop && sheet.y + sheet.height < bottomDock.y, "The stacked preview clears the dock");
-    await button("Work").click();
-    await page.waitForFunction(() => document.querySelector(".invoice-panes")!.scrollTop === 0);
+    await page.locator(".invoice-panes").evaluate((el) => (el.scrollTop = 0));
   }
   await page.setViewportSize({ width: 1100, height: 800 });
   w.theme.mode = "dark";
@@ -703,6 +977,24 @@ try {
   await page.getByRole("dialog", { name: "All months" }).getByText("This month").waitFor();
   await screenshot("invoice-months");
   await page.keyboard.press("Escape");
+  await modes.getByRole("button", { name: "Per entry" }).click();
+  await page.setViewportSize({ width: 320, height: 780 });
+  await taskField.click();
+  await dateField.click();
+  await page.keyboard.press("Shift+Tab");
+  assert(await taskField.evaluate((el) => el === document.activeElement && el.matches(":focus-visible")));
+  await page.keyboard.press("Alt+ArrowLeft");
+  await live.getByText("Review · Website redesign", { exact: true }).first().waitFor();
+  assert(await fields.evaluate((el) => el.scrollWidth <= el.clientWidth));
+  assert(await taskField.evaluate((el) => el === document.activeElement && el.matches(":focus-visible")));
+  await screenshot("invoice-fields-dark");
+  await page.setViewportSize({ width: 1100, height: 800 });
+  await button("Back to invoices").click();
+  await button("Set payment").click();
+  await live.getByText("Review · Website redesign", { exact: true }).first().waitFor();
+  assert.equal(await fields.getByRole("button").first().textContent(), "Task");
+  assert.equal(await dateField.getAttribute("aria-pressed"), "false");
+  await modes.getByRole("button", { name: "Single line" }).click();
   await page.getByText("Draft saved", { exact: true }).waitFor();
   w.projects[0].cycle = "fortnightly";
   w.projects[0].cycleAnchor = "2026-12-14";
@@ -726,18 +1018,47 @@ try {
   await page.getByRole("navigation", { name: "Workspace" }).getByRole("button", { name: "Invoices" }).click();
   await button("Set payment").click();
   await page.getByRole("heading", { name: "Edit draft" }).waitFor();
-  await button("Work").click();
   await button("Review entries").click();
-  await button("Clear selection").click();
+  await button("Omit all").click();
   await button("Done").click();
   await page.getByText(/Draft not saved/).waitFor();
+  assert.equal(await saveStatus.innerText(), "Not saved");
   page.once("dialog", (dialog) => dialog.dismiss());
   await button("Clients").click();
   await page.getByRole("heading", { name: "Edit draft" }).waitFor();
   await button("Review entries").click();
-  await button("Select all").click();
+  await button("Restore all").click();
   await button("Done").click();
   await page.getByText("Draft saved", { exact: true }).waitFor();
+  // Wrapping captions and a long set of rows must paginate in both modes.
+  for (let i = 0; i < 30; i++) {
+    add(
+      `2026-12-23T09:${String(i * 2).padStart(2, "0")}Z`,
+      2,
+      `Review page layout and update the navigation for screen ${i + 1}`
+    );
+  }
+  await openEditor();
+  await from.fill("23/12/2026");
+  await button("Per entry").click();
+  await taskField.click();
+  await lines.nth(29).waitFor();
+  await checkSheets();
+  await button("View PDF output").click();
+  await live.locator("article:not([data-editable])").waitFor();
+  const pages = await checkSheets();
+  assert.equal(await lines.count(), 30);
+  assert.equal(await article.locator("thead").evaluate((el) => el.getClientRects().length), pages.length);
+  assert.equal(await article.locator(".invoice-total").count(), 1);
+  assert((await article.locator(".invoice-total").boundingBox())!.y > pages.at(-1).top);
+  await live.locator(".invoice-total").scrollIntoViewIfNeeded();
+  await live.locator(".invoice-total").getByText("$60.00").waitFor();
+  await page.setViewportSize({ width: 390, height: 850 });
+  await divider.waitFor({ state: "hidden" });
+  await checkSheets();
+  assert.equal(await lines.count(), 30);
+  await button("Single line").click();
+  await sheets.nth(1).waitFor({ state: "detached" });
   assert.deepEqual(errors, []);
   console.log(
     "Invoice editor: billing cycles, grouped sessions, description pieces, Portuguese instructions and total changes passed."
