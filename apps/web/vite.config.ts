@@ -9,7 +9,9 @@ export default defineConfig({
   ...qwikClient,
   build: {
     rolldownOptions: {
-      input: ["index.html", "landing.html"].map((name) => fileURLToPath(new URL(name, import.meta.url)))
+      input: ["index.html", "landing.html", "privacy.html", "privacy/pt-br.html"].map((name) =>
+        fileURLToPath(new URL(name, import.meta.url))
+      )
     }
   },
   // Let the API respond to extension preflights, not Vite's general CORS handler.
@@ -17,13 +19,22 @@ export default defineConfig({
   plugins: [
     ...qwikClient.plugins,
     {
-      name: "hours-landing",
+      name: "hours-public-pages",
       transformIndexHtml(_, { path }) {
-        if (path !== "/landing.html" || !process.env.HOURS_DOMAIN) return;
-        const href = `https://${process.env.HOURS_DOMAIN}/`;
+        if (!process.env.HOURS_DOMAIN) return;
+        const policy = path === "/privacy.html" || path === "/privacy/pt-br.html";
+        if (path !== "/landing.html" && !policy) return;
+        const origin = `https://${process.env.HOURS_DOMAIN}`;
+        const href = origin + (policy ? path.slice(0, -".html".length) : "/");
         return [
           { tag: "link", attrs: { rel: "canonical", href } },
-          { tag: "meta", attrs: { property: "og:url", content: href } }
+          { tag: "meta", attrs: { property: "og:url", content: href } },
+          ...(policy
+            ? [
+                { tag: "link", attrs: { rel: "alternate", hreflang: "en", href: origin + "/privacy" } },
+                { tag: "link", attrs: { rel: "alternate", hreflang: "pt-BR", href: origin + "/privacy/pt-br" } }
+              ]
+            : [])
         ];
       }
     },

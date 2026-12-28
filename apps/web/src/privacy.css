@@ -1,0 +1,112 @@
+@import "../../../packages/ui/styles.css";
+
+body {
+  max-width: 800px;
+  margin: auto;
+  padding: 0 clamp(20px, 5vw, 46px) 54px;
+  font-size: clamp(16px, 2vw, 18px);
+  line-height: 1.6;
+}
+
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-block: 22px;
+  margin-bottom: clamp(36px, 6vw, 64px);
+  border-bottom: 1px solid var(--line);
+}
+
+a {
+  text-underline-offset: 0.18em;
+}
+
+.logo {
+  text-decoration: none;
+}
+
+main {
+  padding: 0;
+  gap: 16px;
+}
+
+h1 {
+  font-size: clamp(34px, 6vw, 52px);
+  letter-spacing: -0.045em;
+  line-height: 1.03;
+}
+
+time,
+nav,
+header,
+footer {
+  font-size: 15px;
+}
+
+time {
+  color: var(--muted);
+  margin-bottom: 12px;
+}
+
+p {
+  color: var(--ink);
+}
+
+nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin-block: 8px;
+}
+
+nav a {
+  padding-block: 4px;
+}
+
+section {
+  border-top: 1px solid var(--line);
+  padding-top: 28px;
+  margin-bottom: 16px;
+  scroll-margin-top: 16px;
+}
+
+h2 {
+  font-size: clamp(24px, 4vw, 30px);
+  text-wrap: balance;
+}
+
+section p,
+li {
+  margin-top: 16px;
+}
+
+ul {
+  margin: 0;
+  padding-left: 1.2em;
+}
+
+li {
+  padding-left: 4px;
+  overflow-wrap: anywhere;
+}
+
+li::marker {
+  color: light-dark(#bc4506, #ff934d);
+}
+
+@media print {
+  header,
+  nav,
+  footer {
+    display: none;
+  }
+  body {
+    font-size: 11pt;
+    padding: 0;
+  }
+  h2 {
+    break-after: avoid;
+  }
+}
