@@ -211,9 +211,21 @@ try {
     // An active session must never redirect a policy reader into the workspace.
     await page.goto(`${origin}/privacy`);
     await page.getByRole("heading", { level: 1, name: "Privacy policy" }).waitFor();
-    await page.goto(origin);
+    await page.setViewportSize({ width: 320, height: 740 });
+    await page.getByRole("link", { name: "Passo Hours", exact: true }).tap();
+    const tracker = page.getByRole("link", { name: "Open tracker" });
+    await tracker.waitFor();
+    assert.equal(page.url(), origin + "/");
+    assert.equal(await tracker.getAttribute("href"), "/tracker");
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    if (process.env.DELTA_SCRATCH_DIR)
+      await page.screenshot({ path: `${process.env.DELTA_SCRATCH_DIR}/landing-signed-in.png`, fullPage: true });
+    await tracker.tap();
     await page.waitForURL(`${origin}/tracker`);
     await page.getByLabel("Workspace name").waitFor();
+    await page.goBack();
+    await tracker.waitFor();
+    assert.equal(page.url(), origin + "/");
     // An owner following a client bookmark must still see the portal, never the tracker.
     await page.route(`${origin}/api/portal`, (route) => route.fulfill({ status: 401 }));
     await page.goto(`${origin}/portal#invalid`);
@@ -222,12 +234,15 @@ try {
     // Locally cached sessions can outlive server access. Offer sign-in again without a redirect loop.
     await page.route(`${origin}/api/member`, (route) => route.fulfill({ status: 401 }));
     await page.goto(origin);
+    await tracker.tap();
     await page.waitForURL(`${origin}/tracker`);
     await page.getByLabel("Email", { exact: true }).waitFor();
   } finally {
     await browser.close();
   }
-  console.log("Prebuilt Worker: landing, private routes, sign-in, session recovery and API guard passed.");
+  console.log(
+    "Prebuilt Worker: homepage, privacy notices, tracker link, sign-in, session recovery and API guard passed."
+  );
 } finally {
   if (worker.pid && worker.exitCode === null) {
     const exited = once(worker, "exit").catch(() => {});
