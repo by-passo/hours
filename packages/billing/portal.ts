@@ -5,6 +5,9 @@ import { visiblePayments } from "./instructions.ts";
 import { lineAmount } from "./index.ts";
 
 export const progressScope = "project_progress";
+export type PortalSource = Pick<Workspace, "issuer" | "clients" | "projects" | "invoices"> & {
+  entries: Omit<Workspace["entries"][number], "memo">[];
+};
 
 // The owner preview and the grant endpoint share this projection. Keep an
 // allowlist even for nested records: invoice lines contain reservation IDs.
@@ -46,7 +49,7 @@ function publishedInvoice(i: Invoice) {
 
 type PublicTask = { description: string; invoice: string; period: number; seconds: number };
 
-function projectProgress(w: Workspace, client: string, issued: Invoice[], at: number) {
+function projectProgress(w: PortalSource, client: string, issued: Invoice[], at: number) {
   const scoped = w.projects.filter((p) => p.client === client);
   const shared = commonSchedule(scoped);
   const periods = chartPeriods(at, w.issuer.zone, shared);
@@ -120,7 +123,7 @@ function projectProgress(w: Workspace, client: string, issued: Invoice[], at: nu
   return { projects };
 }
 
-export function portalData(w: Workspace, client: string, at: number, shareProgress: boolean) {
+export function portalData(w: PortalSource, client: string, at: number, shareProgress: boolean) {
   const { name, currency } = find(w.clients, client);
   const issued = w.invoices.filter((i) => i.number && i.issued && i.client === client && i.currency === currency);
   return {
