@@ -1,5 +1,5 @@
 import { component$, noSerialize, render, useConstant, useSignal, useTask$, useVisibleTask$ } from "@qwik.dev/core";
-import { createClient } from "@supabase/supabase-js";
+import { workspaceAuth } from "./workspace-auth.ts";
 import { authCallbackPath } from "../../../packages/contracts/auth.ts";
 import { find, isNewWorkspace, type InvoiceDraft } from "../../../packages/contracts/index.ts";
 import { extensionPath } from "../../../packages/contracts/extension.ts";
@@ -10,7 +10,7 @@ import { applyTheme } from "../../../packages/ui/theme.ts";
 import { setAnalyticsConsent, trackAction } from "./analytics.ts";
 import { forgetGettingStarted, WorkspaceNotifications } from "./getting-started.tsx";
 import { FeatureWelcome, welcomeFor } from "./feature-welcome.tsx";
-import { request } from "../../../packages/ui/request.ts";
+import { AccessExpired, request } from "../../../packages/ui/request.ts";
 import { Projects, Tracking } from "./work.tsx";
 import { Invoices } from "./invoices.tsx";
 import { saveInvoiceSplit } from "./invoice-divider.tsx";
@@ -38,12 +38,7 @@ const portal = location.pathname === "/portal";
 const googleCallback = location.pathname === authCallbackPath;
 if (location.pathname === extensionPath) prepareApproval();
 const localOwner = import.meta.env.DEV && import.meta.env.VITE_LOCAL_AUTH !== "1";
-const auth =
-  portal || localOwner
-    ? null
-    : createClient(import.meta.env.VITE_SUPABASE_URL, import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY, {
-        auth: { flowType: "pkce", detectSessionInUrl: googleCallback }
-      }).auth;
+const auth = portal || localOwner ? null : workspaceAuth(googleCallback);
 const token = async () => (await auth?.getSession())?.data.session?.access_token ?? "";
 const inbox = import.meta.env.DEV ? import.meta.env.VITE_MAILPIT_URL : undefined;
 const root = document.getElementById("app")!;
@@ -529,9 +524,9 @@ async function boot() {
   const session = await token();
   if (googleCallback) {
     // getSession waits for the SDK's code exchange. Remove callback errors as well as successful codes.
-    const path = sessionStorage.getItem("googleReturn") ?? "/";
+    const path = sessionStorage.getItem("googleReturn") ?? "/tracker";
     sessionStorage.removeItem("googleReturn");
-    history.replaceState(null, "", /^\/(?![/\\])/.test(path) ? path : "/");
+    history.replaceState(null, "", /^\/(?![/\\]).+/.test(path) ? path : "/tracker");
   }
   if (!localOwner && !session) {
     await render(root, <Login />);
@@ -550,4 +545,8 @@ async function boot() {
   await render(root, <App initial={initial} clients={clients} country={country} />);
   setInterval(tick, 1000);
 }
-void boot().catch((e: Error) => (root.textContent = e.message));
+void boot().catch(async (e: Error) => {
+  // A session found on the landing page may have been revoked since the owner's last visit.
+  if (auth && e instanceof AccessExpired) await render(root, <Login />);
+  else root.textContent = e.message;
+});

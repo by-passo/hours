@@ -44,9 +44,21 @@ Add **Account → Hyperdrive → Edit** to the deployment token. Upload the veri
 
 The workflows map the repository variables to the corresponding build and Worker settings. Do not configure separate `VITE_*` values in GitHub. For the optional Umami integration, use `https://analytics.passo.works` and a public website ID; leave preview analytics off or use its own website ID. `MCP_CLIENTS` is for applications connecting to **Passo Hours**, not for connecting an agent to Notion.
 
-**Extension distribution is separate.** The pipeline builds and tests WXT but does not publish the extension. For a distribution build set `WXT_WORKSPACE_URL` to the target's public HTTPS origin when running `pnpm --filter @hours/extension build`; otherwise the extension defaults to localhost.
-
 The release checks database and Auth project identity and environment isolation before migrations. Deployment creates or validates `passo-hours-<target>` in Hyperdrive, using the direct project host with `verify-full` and no query caching so revocations are immediate. The zero IDs in `wrangler.jsonc` are for offline validation only. Wrangler receives the verified binding ID, not the database URL. Rotate Hyperdrive credentials alongside the GitHub secrets when changing a database password. Verify that a synthetic invalid bearer posted to `/api/portal` returns 401, not 500, before promotion.
+
+## Hosted routes
+
+Only production `/` is indexable. Check the initial HTML, canonical URL and response headers before promotion. The [landing page](../apps/web/landing.html) has no analytics. Returning owners with a session go to `/tracker`, which also handles sign-in. Preview, the application, callbacks, APIs and client portals keep `noindex`. Access still depends on the Supabase signup policy and server authorization. A coming soon page does not close registration.
+
+## Chrome side panel
+
+After a successful production web deployment, [the production workflow](../.github/workflows/deploy-production.yml) runs WXT with `WXT_WORKSPACE_URL=https://<PRODUCTION_DOMAIN>`. The manifest version appends the production workflow run number to the three-part version in `apps/extension/package.json`. Reruns keep the same number. Keep the base version monotonic and review numbering before the run counter exceeds 65,535.
+
+The [package check](../deploy/extension-release.ts) verifies the origin and Manifest V3 permissions. It compares shipped files, including shared code and icons, against the digest on the latest annotated `chrome-v*` tag. It ignores ZIP timestamps and the generated manifest version. Unchanged builds skip release. Changed builds save a ZIP in the Actions artifacts for 90 days. Tagging requires `contents: write` in the production extension job. A tag records a packaged version and does not imply store approval.
+
+1. Keep `CHROME_STORE_ENABLED` unset for the first release. [Register with Chrome](https://developer.chrome.com/docs/webstore/register), review the packaged side panel and complete the first listing manually with the latest ZIP. Supply listing assets, required privacy disclosures and review instructions before submitting. The web release and portal work independently of Chrome.
+2. For automatic updates, enable the Chrome Web Store API and [link a dedicated service account](https://developer.chrome.com/docs/webstore/service-accounts) to the publisher. In the GitHub `production` environment set variables `CHROME_PUBLISHER_ID`, `CHROME_EXTENSION_ID` and secrets `CHROME_SERVICE_ACCOUNT_CLIENT_EMAIL`, `CHROME_SERVICE_ACCOUNT_PRIVATE_KEY`. Keep these out of the web build and separate from web sign-in credentials.
+3. Set the environment variable `CHROME_STORE_ENABLED=true` after the first listing is ready. Subsequent changes use [WXT submit](https://wxt.dev/guide/essentials/publishing.html) with Chrome Web Store API v2 for review and publication on approval. Pending reviews are never cancelled automatically. On failure, inspect the dashboard before retrying. The release tag is written only after the enabled submission succeeds. A failed extension job leaves the deployed web app in place.
 
 ## Operational boundaries
 

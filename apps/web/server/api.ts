@@ -319,6 +319,7 @@ export async function api(
 }
 export function headers(req: Request, response: Response) {
   response.headers.set("Cache-Control", "no-store");
+  response.headers.set("X-Robots-Tag", "noindex, nofollow");
   const origin = req.headers.get("origin");
   if (origin?.startsWith("chrome-extension://") && new URL(req.url).pathname === "/api/extension") {
     response.headers.set("Access-Control-Allow-Origin", origin);

@@ -1,4 +1,5 @@
 import { defineConfig } from "vite-plus";
+import { fileURLToPath } from "node:url";
 import { localApiOrigin } from "./server/local-origin.ts";
 import { supabaseApi } from "./server/supabase.ts";
 import { localWorkspace } from "../../packages/contracts/local.ts";
@@ -6,10 +7,26 @@ import { qwikClient } from "../../packages/ui/build.ts";
 
 export default defineConfig({
   ...qwikClient,
+  build: {
+    rolldownOptions: {
+      input: ["index.html", "landing.html"].map((name) => fileURLToPath(new URL(name, import.meta.url)))
+    }
+  },
   // Let the API respond to extension preflights, not Vite's general CORS handler.
   server: { host: localWorkspace.hostname, port: Number(localWorkspace.port), strictPort: true, cors: false },
   plugins: [
     ...qwikClient.plugins,
+    {
+      name: "hours-landing",
+      transformIndexHtml(_, { path }) {
+        if (path !== "/landing.html" || !process.env.HOURS_DOMAIN) return;
+        const href = `https://${process.env.HOURS_DOMAIN}/`;
+        return [
+          { tag: "link", attrs: { rel: "canonical", href } },
+          { tag: "meta", attrs: { property: "og:url", content: href } }
+        ];
+      }
+    },
     {
       name: "hours-local-only",
       configureServer(server) {
@@ -35,6 +52,8 @@ export default defineConfig({
             ? undefined
             : async () => ({ id: "00000000-0000-4000-8000-000000000001" });
         server.middlewares.use(async (req, res, next) => {
+          // Keep the shared loopback owner in the workspace. Email mode mirrors the hosted front door.
+          if (!user && req.url?.split("?")[0] === "/") req.url = "/landing.html";
           if (!req.url || !/^\/(api\/|mcp$|token$|\.well-known\/)/.test(req.url)) return next();
           try {
             const origin = localApiOrigin(req);

@@ -6,6 +6,19 @@ import { expect, test } from "vite-plus/test";
 
 const read = (name: string) => readFileSync(`.github/workflows/${name}.yml`, "utf8");
 
+test("only production can package a changed side panel and opt into store submission after the web release", () => {
+  const production = read("deploy-production");
+  expect(production).toContain("needs: release");
+  expect(production).toContain("node deploy/package-extension.ts");
+  expect(production).toContain("steps.chrome.outputs.changed == 'true' && vars.CHROME_STORE_ENABLED == 'true'");
+  expect(production).toContain("CHROME_API_VERSION: v2");
+  expect(production.indexOf("wxt submit")).toBeLessThan(production.indexOf("git/refs"));
+  for (const workflow of ["ci", "validation", "deploy-preview", "release"]) {
+    expect(read(workflow)).not.toContain("CHROME_SERVICE_ACCOUNT_PRIVATE_KEY");
+    expect(read(workflow)).not.toContain("wxt submit");
+  }
+});
+
 function prepare(target: string, settings: Record<string, string> = {}) {
   const dir = mkdtempSync(join(tmpdir(), "hours-build-"));
   const files = {

@@ -54,7 +54,7 @@ Use **Ctrl+B** to collapse or expand the desktop sidebar. The shortcut leaves te
 
 Empty date fields show the format for your browser’s region. For December 7, 2026, type `7/12/2026` in Brazil or `12/7/2026` in the US. You can also paste `2026-12-07`. Open the calendar with its icon or **Alt+Down** to see the day you typed. Use the arrows to move, Page Up/Down for another month, Enter to choose and Escape to dismiss. Picking a day or billing period updates the text. Billing dates still use the issuer's time zone; tracking uses the browser's local day and time.
 
-To test sign-in or reopen a previous email-based workspace, start with `HOURS_LOCAL_AUTH=1 pnpm dev`. Choose **Continue with email** and get the six-digit code from [Mailpit](http://127.0.0.1:55424). No email is delivered externally.
+To test sign-in or reopen a previous email-based workspace, start with `HOURS_LOCAL_AUTH=1 pnpm dev`. Choose **Sign in** on the coming soon page, then **Continue with email** and get the six-digit code from [Mailpit](http://127.0.0.1:55424). No email is delivered externally.
 
 Under **Settings → Profile** (`/settings/profile`, also accessible from `/connections`) you can manage appearance, analytics consent, MCP and connected apps. **Edit setup** reopens your saved workspace and optional onboarding details. Choose an existing project to update, create one, or skip the project step. Review the changes before saving. A new default rate never reprices old time. **Cancel** discards unsaved changes.
 
