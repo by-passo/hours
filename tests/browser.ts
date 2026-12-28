@@ -78,6 +78,8 @@ try {
   });
   assert.equal(unauthorized.status, 401);
   await page.goto(origin);
+  await page.getByRole("link", { name: "Sign in" }).click();
+  await page.waitForURL(`${origin}/tracker`);
   await page.getByLabel("Email", { exact: true }).fill(email);
   await page.getByText("Continue with email").click();
   const otp = page.getByLabel("One-time code");
@@ -121,6 +123,7 @@ try {
   await page.getByRole("button", { name: "Continue to import" }).waitFor();
   assert.equal(await page.locator("input[type=file]").count(), 0);
   await page.goto(origin);
+  await page.waitForURL(`${origin}/tracker`);
   async function typeField(label: string, text: string) {
     const input = page.getByLabel(label, { exact: true });
     await input.click();
@@ -597,6 +600,7 @@ try {
   await checkWorkspaceRestore(page, origin, readCode);
   // The existing user's email comes from the magic_link template, not confirmation.
   await button("Sign out").click();
+  await page.getByRole("link", { name: "Sign in" }).click();
   await page.getByLabel("Email", { exact: true }).fill(email);
   await button("Continue with email").click();
   await otp.waitFor();

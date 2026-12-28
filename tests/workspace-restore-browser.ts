@@ -20,6 +20,7 @@ export async function checkWorkspaceRestore(page: Page, origin: string, readCode
   assert.equal(exported.workspace.invoices.length, 3);
   assert(!/accountEmail|accountId|"grants"|"activity"/.test(buffer.toString()));
   await button("Sign out").click();
+  await page.getByRole("link", { name: "Sign in" }).click();
 
   const recipient = `restore-${crypto.randomUUID()}@example.test`;
   await page.getByLabel("Email", { exact: true }).fill(recipient);

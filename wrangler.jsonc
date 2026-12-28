@@ -18,6 +18,7 @@
     },
     "production": {
       "name": "passo-hours-production",
+      "vars": { "INDEX_LANDING": "true" },
       "workers_dev": false,
       "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "00000000000000000000000000000000" }]
     }

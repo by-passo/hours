@@ -80,9 +80,22 @@ try {
   const response = await fetch(origin);
   assert.equal(response.status, 200);
   const title = target === "preview" ? "[P] Passo Hours" : "Passo Hours";
-  assert((await response.text()).includes(`<title>${title}</title>`));
+  const landing = await response.text();
+  assert(landing.includes(`<title>${title} · Time tracking and invoicing for freelancers</title>`));
+  assert(landing.includes("Coming soon"));
+  assert.equal(response.headers.get("x-robots-tag"), target === "production" ? null : "noindex, nofollow");
+  assert.equal(response.headers.get("referrer-policy"), "no-referrer");
+  assert(response.headers.get("content-security-policy")?.includes("frame-ancestors 'none'"));
+  for (const path of ["/tracker", "/invoices", "/portal", "/auth/callback", "/authorize", "/connect-extension"]) {
+    const app = await fetch(origin + path, { headers: { "Sec-Fetch-Mode": "navigate" } });
+    assert.equal(app.status, 200, path);
+    assert.equal(app.headers.get("x-robots-tag"), "noindex, nofollow", path);
+    assert.equal(app.headers.get("referrer-policy"), "no-referrer", path);
+    assert(!(await app.text()).includes("Coming soon"), path);
+  }
   const unauthorized = await fetch(`${origin}/api/member`, { method: "POST", body: "{}" });
   assert.equal(unauthorized.status, 401);
+  assert.equal(unauthorized.headers.get("x-robots-tag"), "noindex, nofollow");
 
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
   try {
@@ -91,6 +104,26 @@ try {
     await page.route("**/*", (route) =>
       new URL(route.request().url()).origin === origin ? route.continue() : route.abort()
     );
+    await page.goto(origin);
+    await page.getByRole("heading", { name: "Coming soon." }).waitFor();
+    assert.equal(
+      await page.locator('link[rel="canonical"]').getAttribute("href"),
+      `https://${process.env.HOURS_DOMAIN}/`
+    );
+    for (const [width, colorScheme] of [
+      [320, "dark"],
+      [1280, "light"]
+    ] as const) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      if (process.env.DELTA_SCRATCH_DIR)
+        await page.screenshot({ path: `${process.env.DELTA_SCRATCH_DIR}/landing-${width}.png`, fullPage: true });
+    }
+    await page.setViewportSize({ width: 375, height: 740 });
+    await page.getByRole("link", { name: "Sign in" }).tap();
+    await page.getByLabel("Email", { exact: true }).waitFor();
+    assert.equal(page.url(), `${origin}/tracker`);
     const consent = `${origin}/authorize?client_id=example&state=private`;
     await page.goto(consent);
     await page.getByLabel("Email", { exact: true }).waitFor();
@@ -142,10 +175,23 @@ try {
     await page.getByRole("heading", { name: "Set up your issuer" }).waitFor();
     assert(exchanged);
     assert.equal(page.url(), consent);
+    await page.goto(origin);
+    await page.waitForURL(`${origin}/tracker`);
+    await page.getByLabel("Workspace name").waitFor();
+    // An owner following a client bookmark must still see the portal, never the tracker.
+    await page.route(`${origin}/api/portal`, (route) => route.fulfill({ status: 401 }));
+    await page.goto(`${origin}/portal#invalid`);
+    await page.getByText("Portal unavailable.").waitFor();
+    assert.equal(page.url(), `${origin}/portal`);
+    // Locally cached sessions can outlive server access. Offer sign-in again without a redirect loop.
+    await page.route(`${origin}/api/member`, (route) => route.fulfill({ status: 401 }));
+    await page.goto(origin);
+    await page.waitForURL(`${origin}/tracker`);
+    await page.getByLabel("Email", { exact: true }).waitFor();
   } finally {
     await browser.close();
   }
-  console.log("Prebuilt Worker: local assets, sign-in screen and unauthenticated API guard passed.");
+  console.log("Prebuilt Worker: landing, private routes, sign-in, session recovery and API guard passed.");
 } finally {
   if (worker.pid && worker.exitCode === null) {
     const exited = once(worker, "exit").catch(() => {});

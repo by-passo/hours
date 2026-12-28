@@ -6,6 +6,8 @@ For the complete scope, see the [screen comparison](#prototype-comparison), [acc
 
 ## Solo v0
 
+**28 December · owner release decision (F1, F3, B8, O1, O3).** Publish a [coming soon page](../apps/web/landing.html) for the solo pilot and keep web tracking and client access independent of the Chrome listing. This supersedes the earlier deployment timing. The [Worker check](../tests/worker-build-smoke.ts) covers public HTML, private indexing headers, sign-in, returning owners and portal isolation. [Production packaging](../deploy/extension-release.test.ts) compares shipped extension files and limits permissions. No new schema or analytics. Check hosted sign-in, a scoped invoice link, recovery and corrections before relying on real records. The first store listing, disclosures and store review remain outstanding. See [deployment](ci-cd.md#chrome-side-panel).
+
 **21 December · product owner.** Prioritize one person's Clockify → two weekly invoices → printable A4 workflow ahead of the [tenant migration](#next-slice-workspace-identity-and-access). Keep plan limits, subscriptions, sales and public launch out of v0. No page integrations or production claims. The following entries supersede the corresponding findings in the baseline, not their outstanding release criteria.
 
 **21 December · product owner.** There is no deadline to deploy today. Preview and production deployment remain separate, explicitly approved steps; the pilot's unresolved proof and release checks still apply.
