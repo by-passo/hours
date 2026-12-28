@@ -48,7 +48,9 @@ The release checks database and Auth project identity and environment isolation 
 
 ## Hosted routes
 
-Only production `/` is indexable. Check the initial HTML, canonical URL and response headers before promotion. The [landing page](../apps/web/landing.html) has no analytics. Returning owners with a session go to `/tracker`, which also handles sign-in. Preview, the application, callbacks, APIs and client portals keep `noindex`. Access still depends on the Supabase signup policy and server authorization. A coming soon page does not close registration.
+Production allows indexing for `/`, `/privacy` and `/privacy/pt-br`. Check the initial HTML, canonical URLs, language links and response headers before promotion. HTML carries `no-transform` to prevent automatic script injection. The privacy pages work without a session or JavaScript. Set the public policy URL to `https://hours.passo.works/privacy` in [Google Auth Platform branding](https://developers.google.com/identity/protocols/oauth2/production-readiness/policy-compliance) after verifying production.
+
+The [landing page](../apps/web/landing.html) has no analytics. It stays open for everyone. The link to `/tracker` reads **Sign in** for visitors and **Open tracker** when a session is present. The tracker checks access. Preview, the application, callbacks, APIs and client portals keep `noindex`. Access still depends on the Supabase signup policy and server authorization. A coming soon page does not close registration.
 
 ## Chrome side panel
 

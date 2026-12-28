@@ -1,6 +1,6 @@
 # Privacy policy · engineering review
 
-**Not a privacy notice.** This is a requirements checklist derived from `passo-hours-privacy-policy.md` (English review draft, 18 December 2026, not in force). The unapproved text, identities and placeholders stay outside this public repository. Do not link this page from the product as a policy.
+**Engineering checklist.** The approved Passo Hours policy took effect on 28 December 2026 in [English](../apps/web/privacy.html) and [Brazilian Portuguese](../apps/web/privacy/pt-br.html). Link users to `/privacy`. This checklist tracks the remaining review work separately. Keep future drafts private until approved.
 
 Use this alongside the [roadmap](roadmap.md) and [privacy release checks](implementation.md#privacy-release-checks). The left column follows the source sections. An implementation observation is not a compliance finding.
 

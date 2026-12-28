@@ -83,14 +83,32 @@ try {
   const landing = await response.text();
   assert(landing.includes(`<title>${title} · Time tracking and invoicing for freelancers</title>`));
   assert(landing.includes("Coming soon"));
+  assert(landing.includes('href="/privacy"'));
+  assert(response.headers.get("cache-control")?.includes("no-transform"));
   assert.equal(response.headers.get("x-robots-tag"), target === "production" ? null : "noindex, nofollow");
   assert.equal(response.headers.get("referrer-policy"), "no-referrer");
   assert(response.headers.get("content-security-policy")?.includes("frame-ancestors 'none'"));
+  for (const [path, language, heading] of [
+    ["/privacy", "en", "Privacy policy"],
+    ["/privacy/pt-br", "pt-BR", "Política de privacidade"]
+  ]) {
+    const policy = await fetch(origin + path, { redirect: "manual" });
+    assert.equal(policy.status, 200, path);
+    assert.equal(policy.headers.get("x-robots-tag"), response.headers.get("x-robots-tag"));
+    assert(policy.headers.get("cache-control")?.includes("no-transform"));
+    const html = await policy.text();
+    assert(html.includes(`<html lang="${language}">`));
+    assert(html.includes(`<h1>${heading}</h1>`));
+    assert(html.includes('href="mailto:privacy@passo.works"'));
+    assert(html.includes(`rel="canonical" href="https://${process.env.HOURS_DOMAIN}${path}"`));
+    assert(!html.includes("<script"), "The privacy notice must work independently of the app and Auth");
+  }
   for (const path of ["/tracker", "/invoices", "/portal", "/auth/callback", "/authorize", "/connect-extension"]) {
     const app = await fetch(origin + path, { headers: { "Sec-Fetch-Mode": "navigate" } });
     assert.equal(app.status, 200, path);
     assert.equal(app.headers.get("x-robots-tag"), "noindex, nofollow", path);
     assert.equal(app.headers.get("referrer-policy"), "no-referrer", path);
+    assert(app.headers.get("cache-control")?.includes("no-transform"), path);
     assert(!(await app.text()).includes("Coming soon"), path);
   }
   const unauthorized = await fetch(`${origin}/api/member`, { method: "POST", body: "{}" });
@@ -120,10 +138,25 @@ try {
       if (process.env.DELTA_SCRATCH_DIR)
         await page.screenshot({ path: `${process.env.DELTA_SCRATCH_DIR}/landing-${width}.png`, fullPage: true });
     }
+    await page.setViewportSize({ width: 320, height: 740 });
+    await page.getByRole("link", { name: "Privacy policy" }).tap();
+    for (const [heading, link, colorScheme] of [
+      ["Privacy policy", "Português", "light"],
+      ["Política de privacidade", "English", "dark"]
+    ] as const) {
+      await page.emulateMedia({ colorScheme });
+      await page.getByRole("heading", { level: 1, name: heading }).waitFor();
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      if (process.env.DELTA_SCRATCH_DIR)
+        await page.screenshot({ path: `${process.env.DELTA_SCRATCH_DIR}/policy-${colorScheme}.png` });
+      await page.getByRole("link", { name: link }).tap();
+    }
+    await page.getByRole("link", { name: "Passo Hours", exact: true }).tap();
     await page.setViewportSize({ width: 375, height: 740 });
     await page.getByRole("link", { name: "Sign in" }).tap();
     await page.getByLabel("Email", { exact: true }).waitFor();
     assert.equal(page.url(), `${origin}/tracker`);
+    assert.equal(await page.getByRole("link", { name: "Privacy policy" }).getAttribute("href"), "/privacy");
     const consent = `${origin}/authorize?client_id=example&state=private`;
     await page.goto(consent);
     await page.getByLabel("Email", { exact: true }).waitFor();
@@ -175,9 +208,24 @@ try {
     await page.getByRole("heading", { name: "Set up your issuer" }).waitFor();
     assert(exchanged);
     assert.equal(page.url(), consent);
-    await page.goto(origin);
+    // An active session must never redirect a policy reader into the workspace.
+    await page.goto(`${origin}/privacy`);
+    await page.getByRole("heading", { level: 1, name: "Privacy policy" }).waitFor();
+    await page.setViewportSize({ width: 320, height: 740 });
+    await page.getByRole("link", { name: "Passo Hours", exact: true }).tap();
+    const tracker = page.getByRole("link", { name: "Open tracker" });
+    await tracker.waitFor();
+    assert.equal(page.url(), origin + "/");
+    assert.equal(await tracker.getAttribute("href"), "/tracker");
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    if (process.env.DELTA_SCRATCH_DIR)
+      await page.screenshot({ path: `${process.env.DELTA_SCRATCH_DIR}/landing-signed-in.png`, fullPage: true });
+    await tracker.tap();
     await page.waitForURL(`${origin}/tracker`);
     await page.getByLabel("Workspace name").waitFor();
+    await page.goBack();
+    await tracker.waitFor();
+    assert.equal(page.url(), origin + "/");
     // An owner following a client bookmark must still see the portal, never the tracker.
     await page.route(`${origin}/api/portal`, (route) => route.fulfill({ status: 401 }));
     await page.goto(`${origin}/portal#invalid`);
@@ -186,12 +234,15 @@ try {
     // Locally cached sessions can outlive server access. Offer sign-in again without a redirect loop.
     await page.route(`${origin}/api/member`, (route) => route.fulfill({ status: 401 }));
     await page.goto(origin);
+    await tracker.tap();
     await page.waitForURL(`${origin}/tracker`);
     await page.getByLabel("Email", { exact: true }).waitFor();
   } finally {
     await browser.close();
   }
-  console.log("Prebuilt Worker: landing, private routes, sign-in, session recovery and API guard passed.");
+  console.log(
+    "Prebuilt Worker: homepage, privacy notices, tracker link, sign-in, session recovery and API guard passed."
+  );
 } finally {
   if (worker.pid && worker.exitCode === null) {
     const exited = once(worker, "exit").catch(() => {});

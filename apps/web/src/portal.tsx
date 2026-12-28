@@ -150,6 +150,11 @@ const Visitor = component$(({ data }: { data: PortalData }) => {
           />
         </header>
         <PortalOverview data={data} />
+        <footer>
+          <a href="/privacy" target="_blank" rel="noreferrer">
+            Privacy policy
+          </a>
+        </footer>
       </main>
     </div>
   );

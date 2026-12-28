@@ -142,6 +142,9 @@ const Login = component$(() => {
         </div>
       </section>
       <footer class="row">
+        <a href="/privacy" target="_blank" rel="noreferrer">
+          Privacy policy
+        </a>
         <Appearance
           mode={mode.value}
           change$={(m) => {

@@ -123,6 +123,10 @@ try {
   await page.getByRole("button", { name: "Continue to import" }).waitFor();
   assert.equal(await page.locator("input[type=file]").count(), 0);
   await page.goto(origin);
+  const openTracker = page.getByRole("link", { name: "Open tracker" });
+  await openTracker.waitFor();
+  assert.equal(page.url(), origin + "/");
+  await openTracker.click();
   await page.waitForURL(`${origin}/tracker`);
   async function typeField(label: string, text: string) {
     const input = page.getByLabel(label, { exact: true });

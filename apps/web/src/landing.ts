@@ -1,16 +1,22 @@
-async function resumeWorkspace() {
+const trackerLabel = document.getElementById("tracker-label")!;
+let auth: ReturnType<typeof import("./workspace-auth.ts").workspaceAuth> | undefined;
+
+async function updateTrackerLabel() {
   try {
     // A new visitor doesn't need the Auth client or the workspace bundle.
-    if (!localStorage.length) return;
-    const { workspaceAuth } = await import("./workspace-auth.ts");
-    const { data } = await workspaceAuth().getSession();
-    // This is only a navigation hint. The member API validates the token on every request.
-    if (data.session) location.replace("/tracker");
+    if (!auth && localStorage.length) {
+      const { workspaceAuth } = await import("./workspace-auth.ts");
+      auth ??= workspaceAuth();
+    }
+    // A saved session only changes the label. The tracker verifies access after the visitor chooses to open it.
+    trackerLabel.textContent = (await auth?.getSession())?.data.session ? "Open tracker" : "Sign in";
   } catch {
-    // Storage may be blocked. Leave the public page and its sign-in link usable.
+    trackerLabel.textContent = "Sign in";
   }
 }
-void resumeWorkspace();
+// Back navigation can restore this page from before sign-in. Another tab can also change the session.
+window.addEventListener("pageshow", updateTrackerLabel);
+window.addEventListener("storage", updateTrackerLabel);
 
 const hour = document.getElementById("hour")!;
 const minute = document.getElementById("minute")!;
