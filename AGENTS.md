@@ -13,7 +13,9 @@
   Use [the guide](docs/implementation.md) for behavior and architecture, the
   private prototype for layout and interactions, and [the principles](docs/principles.md)
   for product intent. Do not silently drop requirements or copy sample records.
-  Update the affected roadmap entries with evidence and remaining gaps.
+- Record architecture decisions and their rationale in the guide. Distinguish
+  current behavior from proposals. Update affected diagrams and roadmap entries
+  in the same change, including evidence and remaining gaps.
 - `apps/web` owns the Qwik v2 client, private portal, OAuth consent and the
   Cloudflare Worker serving the API and MCP. `apps/extension` owns the WXT
   Manifest V3 side panel. `apps/dev-cli` owns local service orchestration.
@@ -21,7 +23,12 @@
   in `packages/tracking`, financial calculations in `packages/billing`, MCP
   discovery and tool mapping in `packages/mcp`, and shared Qwik controls,
   appearance and browser bootstrap in `packages/ui`.
-- Keep ordered SQL migrations under `supabase/migrations`. Add a new migration
+- Before changing persistence, read the
+  [workspace storage model and migration plan](docs/implementation.md#workspace-storage).
+  Keep command read scopes and changed revisions in `apps/web/server/records.ts`
+  aligned with domain transitions. `hours.workspaces` is a compatibility view
+  for the previous Worker, not a write path for new code.
+  Keep ordered SQL migrations under `supabase/migrations`. Add a new migration
   for deployed data rather than rewriting history. Keep Cloudflare deployment
   inputs in `deploy/cloudflare.ts` and Worker bindings in `wrangler.jsonc`.
 

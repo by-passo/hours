@@ -143,6 +143,57 @@ test("round only after adding exact seconds", () => {
   expect(lineAmount(1, 1800)).toBe(1);
 });
 
+test("current polls and timer commands skip history, stale clients recover the authoritative snapshot", async () => {
+  const owner = crypto.randomUUID();
+  const initial = await (
+    await member(owner, "start_workspace", { name: "Studio", zone: "UTC", project: "Personal" })
+  ).json();
+  const project = initial.projects[0].id;
+  const work = { project, rate: null, memo: "", billable: false };
+  const before = await (await member(owner, "add_entry", { ...work, memo: "Older", start: 100, end: 200 })).json();
+  const since = before.storageVersion;
+  const operation = crypto.randomUUID();
+  const inspect: Database = (fn) =>
+    db((q) =>
+      fn(async (sql, args) => {
+        expect(sql).not.toMatch(/workspace_snapshot|hours\.workspaces\b|legacy_data|hours\.invoice|hours\.clockify/);
+        const rows = await q(sql, args);
+        expect(JSON.stringify([rows, args])).not.toContain("Older");
+        return rows;
+      })
+    );
+  const compact = async (body: object) => {
+    const response = await api(
+      new Request(origin + "/api/member", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${owner}` },
+        body: JSON.stringify(body)
+      }),
+      inspect,
+      config
+    );
+    expect(response.status).toBe(200);
+    const data = await response.json();
+    expect(data).not.toHaveProperty("invoices");
+    expect(data).not.toHaveProperty("entries");
+    return data;
+  };
+  expect((await compact({ since })).changedEntries).toEqual([]);
+  const command = { action: "start_timer", input: work, operation };
+  const started = await compact({ since, ...command });
+  expect(started.storageVersion).not.toBe(since);
+  expect(started.changedEntries).toMatchObject([{ end: null, revision: 1 }]);
+  const retried = await compact({ since: started.storageVersion, ...command });
+  expect(retried.changedEntries).toEqual([]);
+  expect(retried.storageVersion).toBe(started.storageVersion);
+  const fresh = await (await call("/api/member", owner, { since, ...command })).json();
+  expect(fresh.entries).toEqual([...started.changedEntries, ...before.entries]);
+  expect(fresh.storageVersion).toBe(started.storageVersion);
+  expect((await member(owner, "add_entry", { ...work, start: 199, end: 201 })).status).toBe(400);
+  const [row] = (await pg.query("select legacy_data from hours.workspace_accounts where owner=$1", [owner])).rows;
+  expect(row).toEqual({ legacy_data: null });
+});
+
 test("historical PDFs are immutable owner downloads, separate from workspace records and retries", async () => {
   const owner = crypto.randomUUID();
   const source = { source: "Archive", account: { workspaceId: "w", userId: "u" } };
@@ -519,12 +570,18 @@ test("deletion requires the signed-in owner, erases only their account and inval
   const w = await (await member(owner)).json();
   await member(owner, "start_timer", { project: w.projects[0].id, rate: null, memo: "", billable: false });
   expect((await remove(confirmation)).status).toBe(400);
-  await pg.query("update hours.workspaces set data=$2 where owner=$1", [
-    owner,
-    { ...w, invoices: [{ number: "ISSUED-001" }] }
-  ]);
+  await pg.query("delete from hours.time_entries where workspace_id=$1", [owner]);
+  const client = crypto.randomUUID();
+  await pg.query(
+    "insert into hours.clients (workspace_id,id,position,name,currency,details) values ($1,$2,1,'Client','USD','{}')",
+    [owner, client]
+  );
+  await pg.query(
+    `insert into hours.invoices values ($1,gen_random_uuid(),1,$2,'USD',1,'ISSUED-001',current_date,100,100,'{}')`,
+    [owner, client]
+  );
   expect((await remove(confirmation)).status).toBe(400);
-  await pg.query("update hours.workspaces set data=$2 where owner=$1", [owner, w]);
+  await pg.query("delete from hours.invoices where workspace_id=$1", [owner]);
   // A failed identity deletion must roll back workspace changes as well.
   await pg.query("update auth.users set email='changed@example.test' where id=$1", [owner]);
   expect((await remove(confirmation)).status).toBe(400);
@@ -796,8 +853,7 @@ test("structured client addresses generate invoice text without changing issued 
     lines: [],
     receipts: []
   };
-  created.invoices.push(original);
-  await pg.query("update hours.workspaces set data=$2 where owner=$1", [owner, created]);
+  await pg.query("select hours.write_records($1,$2)", [owner, { invoices: [original] }]);
   const edit = { ...input, id, revision: 1, billingAddress: { ...address, city: "New city" } };
   const operation = crypto.randomUUID();
   const saved = await (await member(owner, "update_client", edit, operation)).json();
@@ -1605,6 +1661,8 @@ test("MCP keeps existing create grants and redacts private data on reads, writes
   const saved = await (await member(owner, "update_project", edit)).json();
   expect(await visible("list_clients", {})).toEqual([created]);
   expect(await visible("list_projects", {})).toEqual([project]);
+  expect(await visible("list_clients", { offset: 1 })).toEqual([]);
+  expect(await visible("list_projects", { offset: 1 })).toEqual([]);
   // Preserve the pre-editor input digests, even when a stored command result
   // contains more fields than the current grant allows.
   for (const [action, input, record] of [

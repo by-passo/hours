@@ -11,6 +11,7 @@ import { WorkspaceData, type WorkspaceActions } from "./workspace-data.tsx";
 
 export interface Member extends Workspace {
   accountId: string;
+  storageVersion?: string;
   accountEmail?: string;
   invoicePdfIds?: string[];
   grants: { id: string; kind: string; label: string; tools: string[]; last_used: string; expires: string }[];

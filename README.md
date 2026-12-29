@@ -159,6 +159,6 @@ MCP clients use `/mcp` with OAuth code + S256 PKCE and the full endpoint as `res
 
 ## Boundaries
 
-- One workspace per authenticated owner. The server locks its JSONB row and commits each domain change with an operation ledger entry. This is a pilot storage model, not the planned multi-member relational schema. JSON export is not a database backup.
+- One workspace per authenticated owner. [Relational storage](docs/implementation.md#workspace-storage) keeps entries, prices, invoices and receipts separate. The server serializes writes per owner and commits changes with their operation ledger entry. JSON export is not a database backup.
 - Online only, with periodic refresh. No offline queue, Realtime, team roles, plan enforcement, custom branding, scheduled invoice slicing, server PDF delivery, FX, combined allocations or reversals yet. Current invoices reserve entire sessions. Shared project progress uses aggregate hours and estimates, and only issued descriptions appear under Tasks. No individual team identities are published.
 - MCP covers a subset of commands; independent assistant interoperability, managed and self-hosted restore drills, hosted Supabase sign-in, Worker database connectivity, domain provisioning and accessibility release checks still need validation. Do not present the review drafts as effective policies.
