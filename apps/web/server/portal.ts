@@ -7,30 +7,31 @@ import type { Query } from "./service.ts";
 export async function readPortal(query: Query, hash: string, origin: string) {
   const [row] = await query(
     `with authorized as (
-       update hours.grants g set last_used=now() from hours.workspaces w
-       where g.owner=w.owner and g.digest=$1 and g.kind='portal'
+       update hours.grants g set last_used=now()
+       where g.digest=$1 and g.kind='portal'
          and g.audience=$2 and g.challenge is null and g.expires>clock_timestamp()
-       returning w.data, g.label as client, g.tools ? $3::text as progress
-     ), scoped as (
-       select data, client, progress, jsonb_build_object('client',client) as vars,
-         case when progress then jsonb_path_query_array(
-           data, '$.projects[*] ? (@.client == $client)', jsonb_build_object('client',client)
-         ) else '[]'::jsonb end as projects
-       from authorized
+       returning g.owner, g.portal_client_id as client, g.tools ? $3::text as progress
      )
-     select client, progress, jsonb_build_object(
-       'issuer', data->'issuer',
-       'clients', jsonb_path_query_array(data, '$.clients[*] ? (@.id == $client)', vars),
-       'invoices', jsonb_path_query_array(data,
-         '$.invoices[*] ? (@.client == $client && exists(@.issued) && exists(@.number))', vars),
-       'projects', projects,
-       'entries', case when progress then coalesce((
-         select jsonb_agg(e - 'memo')
-         from jsonb_array_elements(data->'entries') e
-         where e->'billable'='true'::jsonb and e->>'rate' is not null
-           and e->>'project' in (select p->>'id' from jsonb_array_elements(projects) p)
+     select a.client, a.progress, jsonb_build_object(
+       'issuer', s.settings->'issuer',
+       'clients', jsonb_build_array(jsonb_build_object('id', c.id, 'name', c.name, 'currency', c.currency)),
+       'invoices', coalesce((
+         select jsonb_agg(i.record order by i.position) from hours.invoice_records i
+         where i.workspace_id=a.owner and i.client_id=a.client and i.issued is not null
+       ), '[]'),
+       'projects', case when a.progress then coalesce((
+         select jsonb_agg(p.record order by p.position) from hours.project_records p
+         where p.workspace_id=a.owner and p.client_id=a.client
+       ), '[]') else '[]'::jsonb end,
+       'entries', case when a.progress then coalesce((
+         select jsonb_agg(e.record - 'memo' order by e.position)
+         from hours.entry_records e join hours.projects p
+           on p.workspace_id=e.workspace_id and p.id=e.project_id
+         where e.workspace_id=a.owner and p.client_id=a.client and e.billable
        ), '[]'::jsonb) else '[]'::jsonb end
-     ) as snapshot from scoped`,
+     ) as snapshot from authorized a
+     join hours.workspace_settings s on s.workspace_id=a.owner
+     join hours.clients c on c.workspace_id=a.owner and c.id=a.client`,
     [hash, origin, progressScope]
   );
   if (!row) return;

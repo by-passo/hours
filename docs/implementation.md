@@ -237,6 +237,42 @@ Use **Clients → Preview portal** for the owner preview, not Settings. Preview 
 
 Treat these as proposed implementation contracts. Use the same migrations and business rules for managed and self-hosted installations. Keep the extension focused on tracking. The server owns permissions, pricing, numbering and settlement.
 
+### Workspace storage
+
+**Before `005` · [pilot release](https://github.com/by-passo/hours/tree/6b0d23b537ce530a1727c80f369dc3f70f832d22).** Each owner had one `hours.workspaces.data` JSONB document. Even a timer switch locked, loaded and rewrote unrelated invoices and Clockify history. After portal 503s and timeouts, PostgreSQL filtered portal reads by grant without locking the owner. That fix did not change owner writes.
+
+**[Migration `005`](../supabase/migrations/005_relational_workspace.sql).** The authoritative records are rows in the private `hours` schema. The existing owner UUID identifies the workspace and its one owner membership. Auth, grants, operation results and PDF files retain their identities. A project may be personal, a price ID is historical, and a receipt applies to one invoice. Team roles, effective-date pricing and multi-invoice allocations remain proposals.
+
+```mermaid
+erDiagram
+    WORKSPACE_ACCOUNTS ||--|| MEMBERSHIPS : owns
+    MEMBERSHIPS ||--|| USER_PREFERENCES : sets
+    WORKSPACE_ACCOUNTS ||--|| WORKSPACE_SETTINGS : configures
+    WORKSPACE_SETTINGS ||--o{ CLIENTS : owns
+    WORKSPACE_SETTINGS ||--o{ PROJECTS : owns
+    WORKSPACE_SETTINGS ||--o{ INVOICE_COUNTERS : numbers
+    WORKSPACE_SETTINGS ||--o| CLOCKIFY_ARCHIVES : imports
+    CLOCKIFY_ARCHIVES ||--o{ CLOCKIFY_RECORDS : preserves
+    CLIENTS |o--o{ PROJECTS : commissions
+    PROJECTS ||--o{ PROJECT_RATES : defines
+    PROJECT_RATES |o--o{ TIME_ENTRIES : prices
+    PROJECTS ||--o{ TIME_ENTRIES : tracks
+    MEMBERSHIPS ||--o{ TIME_ENTRIES : records
+    CLIENTS ||--o{ INVOICES : receives
+    INVOICES |o--o{ TIME_ENTRIES : reserves
+    INVOICES ||--o{ INVOICE_LINES : contains
+    INVOICE_LINES ||--o{ LINE_SOURCES : groups
+    TIME_ENTRIES ||--o| LINE_SOURCES : contributes
+    INVOICES ||--o{ RECEIPTS : receives
+    CLIENTS |o--o{ GRANTS : scopes
+```
+
+**Command boundary.** [Open the workspace](../apps/web/server/records.ts) from the authenticated owner or verified grant, never a request-supplied workspace ID. Mutations still serialize per owner for overlap checks, replay and monthly numbering. The [command service](../apps/web/server/service.ts) reads the records needed by the transition and writes changed revisions and the operation result in one transaction. A timer switch updates the previous entry before inserting the new running one. Keep revision increments and read scopes in sync with domain changes.
+
+**Reads.** `Workspace` remains the export and full member response shape, not a storage unit. The browser sends `since` with its last `storageVersion`; matching polls and tracking commands return activity, grants and only changed entries. Initial loads, stale versions, older clients and other member edits still return full snapshots. Imports and restore need the complete workspace for validation. The extension queries the requested window, MCP lists are paged in SQL, and the [portal](../apps/web/server/portal.ts) still checks the grant and reads one client's published records in one statement.
+
+**Backfill and compatibility.** The migration locks the old table and compares each reconstructed JSONB document with its original, including array order and absent optional fields. Any mismatch aborts the transaction. `workspace_accounts.legacy_data` is a frozen copy that excludes later edits. The compatibility view `hours.workspaces` reads live rows; the previous Worker must echo their version to replace them atomically.
+
 ### Relationships and constraints
 
 Use stable UUIDs. Put `workspace_id` on every workspace-owned record and include it in unique keys and foreign keys. An entry’s rate option must match its workspace **and project**. Apply the same constraint to any future task budgets. Index workspace, project and start time for time queries, and workspace, client and issue date for invoices.
