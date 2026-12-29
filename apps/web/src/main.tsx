@@ -540,10 +540,6 @@ const App = component$(({ initial, clients, country }: AppConfig & { initial: Me
 
 async function boot() {
   if (portal) {
-    if (location.hash) {
-      sessionStorage.portal = location.hash.slice(1);
-      history.replaceState(null, "", "/portal");
-    }
     await render(root, <LivePortal />);
     return;
   }
