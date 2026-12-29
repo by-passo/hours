@@ -1,7 +1,14 @@
 import { component$, noSerialize, render, useConstant, useSignal, useTask$, useVisibleTask$ } from "@qwik.dev/core";
 import { workspaceAuth } from "./workspace-auth.ts";
 import { authCallbackPath } from "../../../packages/contracts/auth.ts";
-import { find, isNewWorkspace, type Client, type InvoiceDraft } from "../../../packages/contracts/index.ts";
+import {
+  find,
+  isNewWorkspace,
+  type Client,
+  type Entry,
+  type InvoiceDraft,
+  type Workspace
+} from "../../../packages/contracts/index.ts";
 import { extensionPath } from "../../../packages/contracts/extension.ts";
 import { field, formHandler, logo, tick } from "../../../packages/ui/common.tsx";
 import { WorkspaceNav, destinations, forgetSidebar, initialPage, type Page } from "./workspace-nav.tsx";
@@ -239,7 +246,32 @@ const App = component$(({ initial, clients, country }: AppConfig & { initial: Me
   const send = async (action?: string, input?: unknown, operation: string = crypto.randomUUID()) => {
     try {
       const current = state.value;
-      const data = await memberRequest({ action, input, operation });
+      const response = await memberRequest<Member | (Omit<Member, keyof Workspace> & { changedEntries: Entry[] })>({
+        action,
+        input,
+        operation,
+        since: current.storageVersion
+      });
+      // A poll can finish while a command is in flight. Apply patches only
+      // to the version they were based on, never over another tab's edits.
+      let data: Member;
+      if ("changedEntries" in response) {
+        if (current.storageVersion !== state.value.storageVersion) {
+          if (!action) return true;
+          data = await memberRequest({});
+        } else {
+          const { changedEntries, ...metadata } = response;
+          const changes = new Map(changedEntries.map((entry) => [entry.id, entry]));
+          const entries = changes.size
+            ? current.entries.map((entry) => {
+                const updated = changes.get(entry.id);
+                changes.delete(entry.id);
+                return updated ?? entry;
+              })
+            : current.entries;
+          data = { ...current, ...metadata, entries: changes.size ? [...changes.values(), ...entries] : entries };
+        }
+      } else data = response;
       if (action || current === state.value) state.value = data;
       if (action) {
         error.value = "";

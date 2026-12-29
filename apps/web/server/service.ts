@@ -2,7 +2,6 @@ import { z } from "zod";
 import type postgres from "postgres";
 import {
   deletionBlock,
-  empty,
   find,
   Invalid,
   isNewWorkspace,
@@ -18,49 +17,26 @@ import { billing, invoicePrefix } from "../../../packages/billing/index.ts";
 import { defaultCycle } from "../../../packages/billing/calendar.ts";
 import { standardName } from "../../../packages/billing/rates.ts";
 import { checkedZone, track } from "../../../packages/tracking/index.ts";
-import { confirmUnbilled, fillImportedTasks, importClockify } from "../../../packages/import/archive.ts";
+import { confirmUnbilled, importClockify } from "../../../packages/import/archive.ts";
 import { restoreWorkspace } from "../../../packages/import/workspace.ts";
 import { digest } from "../../../packages/contracts/digest.ts";
 import { formatBillingAddress } from "../../../packages/contracts/address.ts";
+import { collectChanges, commandRecords, openWorkspace, snapshot } from "./records.ts";
 
 export type Row = Record<string, unknown>;
 export type Query = (sql: string, args?: postgres.JSONValue[]) => Promise<Row[]>;
 export type Database = <T>(fn: (query: Query) => Promise<T>) => Promise<T>;
-export async function load(query: Query, owner: string, verifyCreation?: () => Promise<boolean>) {
-  if (verifyCreation) {
-    const [created] = await query("insert into hours.workspaces values($1,$2) on conflict do nothing returning owner", [
-      owner,
-      empty()
-    ]);
-    // An already-authenticated request can be waiting behind account deletion.
-    // Roll back a fresh insert if its identity disappeared while it waited.
-    if (created) requireValid(await verifyCreation(), "Account unavailable. Sign in again.");
-  }
-  const [row] = await query("select data from hours.workspaces where owner=$1 for update", [owner]);
-  requireValid(row, "Workspace unavailable.");
-  const workspace = row.data as Workspace;
-  // Earlier imports generated source-branded names containing a private price.
-  // Normalize on read as well as on new imports, without changing rate IDs.
-  if (workspace.clockify) {
-    fillImportedTasks(workspace);
-    for (const project of workspace.projects) {
-      for (const rate of project.rates) {
-        if (/^Clockify · [A-Z]{3} \d+\.\d{2}$/.test(rate.name)) rate.name = standardName(project.rates);
-      }
-    }
-  }
-  return workspace;
-}
 
 // Auth and the pilot's one private workspace share a Postgres database.
 // Hold the same owner lock as other writes and delete in a single transaction.
 export async function deleteAccount(query: Query, owner: string, email: string) {
-  const workspace = await load(query, owner);
+  await openWorkspace(query, owner, true);
+  const { workspace } = await snapshot(query, owner);
   const reason = deletionBlock(workspace);
   requireValid(!reason, reason);
   await query("delete from hours.grants where owner=$1", [owner]);
   await query("delete from hours.operations where owner=$1", [owner]);
-  await query("delete from hours.workspaces where owner=$1", [owner]);
+  await query("delete from hours.workspace_accounts where owner=$1", [owner]);
   try {
     const [deleted] = await query("delete from auth.users where id=$1 and email=$2 returning id", [owner, email]);
     requireValid(deleted, "Account changed. Sign in again.");
@@ -321,7 +297,6 @@ export async function execute(
   query: Query,
   owner: string,
   application: string,
-  w: Workspace,
   action: string,
   args: unknown,
   operation: unknown
@@ -337,7 +312,7 @@ export async function execute(
   ]);
   if (prev) {
     requireValid(prev.digest === hash, "Operation ID reused.");
-    return prev.result;
+    return { result: prev.result };
   }
   if (action === "restore_workspace") {
     // Even an empty account may already have paired a device or approved
@@ -347,7 +322,10 @@ export async function execute(
     requireValid(!grant, "Revoke active connections in Profile before restoring.");
   }
   const command = { action, input } as Command;
-  const result = apply(w, command, Math.floor(Date.now() / 1000));
+  const now = Math.floor(Date.now() / 1000);
+  const w = await commandRecords(query, owner, command, now);
+  const changes = collectChanges(w);
+  const result = apply(w, command, now);
   if (command.action === "import_clockify" && command.input.pdfs?.length) {
     // Validate against the resulting archive, including unchanged invoices
     // that predate PDF imports. Never match a file by a printed number.
@@ -363,10 +341,11 @@ export async function execute(
       [owner, history.account.workspaceId, { pdfs }]
     );
   }
-  await query("update hours.workspaces set data=$2 where owner=$1", [owner, w]);
+  const patch = changes(command);
+  const [stored] = await query("select hours.write_records($1,$2) as version", [owner, patch]);
   await query(
     "insert into hours.operations(owner,operation,application,action,digest,result) values($1,$2,$3,$4,$5,$6)",
     [owner, key, application, action, hash, result]
   );
-  return result;
+  return { result, version: String(stored.version), entries: patch.entries };
 }

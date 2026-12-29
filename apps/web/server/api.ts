@@ -3,8 +3,8 @@ import {
   deleteAccountInput,
   Invalid,
   requireValid,
-  find,
-  savedDraftTarget
+  savedDraftTarget,
+  type Entry
 } from "../../../packages/contracts/index.ts";
 import { progressScope } from "../../../packages/billing/portal.ts";
 import { weekStart } from "../../../packages/billing/calendar.ts";
@@ -13,7 +13,8 @@ import { digest } from "../../../packages/contracts/digest.ts";
 import { handleMcp, tools } from "../../../packages/mcp/index.ts";
 import { paymentIcon } from "./payment-icon.ts";
 import { readPortal } from "./portal.ts";
-import { deleteAccount, load, execute, type Database, type Query } from "./service.ts";
+import { deleteAccount, execute, type Database, type Query } from "./service.ts";
+import { extensionRecords, mcpRecords, openWorkspace, snapshot } from "./records.ts";
 
 export interface Config {
   origin: string;
@@ -148,28 +149,41 @@ export async function api(
           await deleteAccount(q, owner, email);
           return Response.json({ deleted: true });
         }
-        const w = await load(q, owner, async () => (await config.user(token))?.id === owner);
+        let version = await openWorkspace(
+          q,
+          owner,
+          !!body.action,
+          async () => (await config.user(token))?.id === owner
+        );
         if (body.action === "download_invoice_pdf") {
           const id = z.string().min(1).max(128).parse(body.input);
-          const history = w.clockify;
-          requireValid(
-            history?.account && history.invoices.some((invoice) => invoice.sourceId === id),
-            "Invoice PDF unavailable."
-          );
           const [file] = await q(
-            `select replace(encode(content, 'base64'), chr(10), '') as data from hours.clockify_invoice_pdfs
-             where owner=$1 and workspace_id=$2 and invoice_id=$3`,
-            [owner, history.account.workspaceId, id]
+            `select replace(encode(f.content, 'base64'), chr(10), '') as data from hours.clockify_invoice_pdfs f
+             join hours.clockify_archives a on a.workspace_id=f.owner and a.metadata#>>'{account,workspaceId}'=f.workspace_id
+             where f.owner=$1 and f.invoice_id=$2 and exists (
+               select from hours.clockify_records where workspace_id=$1 and kind='invoices' and source->>'sourceId'=$2
+             )`,
+            [owner, id]
           );
           requireValid(file, "Invoice PDF unavailable.");
           return Response.json(file, { headers: { "Cache-Control": "private, no-store" } });
         }
         if (body.action === "grant") {
           const grant = grantSchema.parse(body.input);
-          if (grant.kind === "portal") find(w.clients, grant.client);
+          if (grant.kind === "portal") {
+            const [client] = await q("select id from hours.clients where workspace_id=$1 and id=$2", [
+              owner,
+              grant.client
+            ]);
+            requireValid(client);
+          }
           return Response.json(await authorize(q, owner, grant, config));
         }
         let savedDraft;
+        // A matching snapshot can accept a small patch. Older clients, stale
+        // tabs and non-tracking mutations still receive the full contract.
+        const current = body.since === version;
+        let changedEntries: Entry[] | undefined = current && !body.action ? [] : undefined;
         if (body.action === "approve_extension") {
           const { challenge } = z.strictObject({ challenge: z.string().regex(challengePattern) }).parse(body.input);
           // A web approval alone is not an access token. Only the initiating
@@ -184,10 +198,15 @@ export async function api(
         } else if (body.action === "revoke")
           await q("delete from hours.grants where owner=$1 and id=$2", [owner, z.uuid().parse(body.input)]);
         else if (body.action) {
-          const result = await execute(q, owner, "web", w, z.string().parse(body.action), body.input, body.operation);
+          const action = z.string().parse(body.action);
+          const saved = await execute(q, owner, "web", action, body.input, body.operation);
+          if (current && [...extensionTools, "add_entry", "edit_entry"].includes(action)) {
+            changedEntries = saved.entries ?? [];
+            version = saved.version ?? version;
+          }
           // On a retry the workspace can be newer than this operation. Acknowledge
           // its exact revision rather than guessing from the first draft in the list.
-          if (body.action === "save_invoice_draft") savedDraft = savedDraftTarget.parse(result);
+          if (action === "save_invoice_draft") savedDraft = savedDraftTarget.parse(saved.result);
         }
         const grants = await q(
           "select id,kind,label,tools,expires,last_used from hours.grants where owner=$1 and expires>now() and challenge is null",
@@ -197,6 +216,9 @@ export async function api(
           "select action,application,created from hours.operations where owner=$1 order by created desc limit 20",
           [owner]
         );
+        const metadata = { grants, activity, accountId: owner, accountEmail: email };
+        if (changedEntries) return Response.json({ changedEntries, storageVersion: version, ...metadata });
+        const { workspace: w, version: storageVersion } = await snapshot(q, owner);
         const files =
           w.clockify?.account && w.clockify.invoices.length
             ? await q("select invoice_id from hours.clockify_invoice_pdfs where owner=$1 and workspace_id=$2", [
@@ -209,10 +231,8 @@ export async function api(
           ...w,
           invoicePdfIds,
           savedDraft,
-          grants,
-          activity,
-          accountId: owner,
-          accountEmail: email
+          storageVersion,
+          ...metadata
         });
       });
     }
@@ -248,19 +268,20 @@ export async function api(
       );
       if (!row) return unauthorized();
       const owner = String(row.owner);
-      const w = await load(q, owner);
+      await openWorkspace(q, owner, !!body.action || kind === "mcp");
       const [grant] = await q(
-        `update hours.grants set last_used=now() where digest=$1 and expires>now()
-          and (device_digest is null or access_expires>now()) returning id,label,tools`,
-        [hash]
+        `update hours.grants set last_used=now() where digest=$1 and owner=$2 and kind=$3 and audience=$4
+          and challenge is null and expires>clock_timestamp()
+          and (device_digest is null or access_expires>clock_timestamp()) returning id,label,tools`,
+        [hash, owner, kind, origin]
       );
       if (!grant) return unauthorized();
       const allowed = grant.tools as string[];
-      const run = (name: string, input: unknown, operation: unknown) => {
+      const run = async (name: string, input: unknown, operation: unknown) => {
         requireValid(allowed.includes(name), "Tool not permitted.");
-        return execute(q, owner, String(grant.id), w, name, input, operation);
+        return (await execute(q, owner, String(grant.id), name, input, operation)).result;
       };
-      if (kind === "mcp") return handleMcp(body, w, allowed, run);
+      if (kind === "mcp") return handleMcp(body, (scope) => mcpRecords(q, owner, scope), allowed, run);
       const at = Math.floor(Date.now() / 1000);
       const history =
         body.history === undefined
@@ -298,13 +319,8 @@ export async function api(
       }
       // Older popups retain their original recent-session response. New
       // popups request bounded date windows, including crossing sessions.
-      const stopped = w.entries
-        .filter(
-          (e) =>
-            e.end !== null &&
-            (history ? e.end > history.from && e.start < history.until : monday === undefined || e.end > monday)
-        )
-        .sort((a, b) => b.start - a.start);
+      const { w, hasEarlier } = await extensionRecords(q, owner, history, monday);
+      const stopped = w.entries.filter((e) => e.end !== null);
       const entries = [
         ...w.entries.filter((e) => !e.end),
         ...(!history && monday === undefined ? stopped.slice(0, 20) : stopped)
@@ -333,7 +349,7 @@ export async function api(
         ...(history && {
           history: {
             ...history,
-            hasEarlier: canReadEarlier && w.entries.some((entry) => entry.start < history.from),
+            hasEarlier: canReadEarlier && hasEarlier,
             canReadEarlier
           }
         })

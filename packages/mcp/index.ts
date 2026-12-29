@@ -54,6 +54,10 @@ function writeSchema(name: Write) {
 export const tools = [...reads, ...(Object.keys(writes) as Write[])];
 const page = z.strictObject({ offset: z.int().nonnegative().default(0) });
 const summary = z.strictObject({ client: z.uuid() });
+export type McpRead =
+  | { name: "get_timer" }
+  | { name: "get_billing_summary"; client: string }
+  | { name: "list_clients" | "list_projects" | "list_time_entries" | "list_invoices"; offset: number; limit: number };
 function billingSummary(w: Workspace, client: string) {
   const record = w.clients.find((c) => c.id === client);
   if (!record) return null;
@@ -82,7 +86,7 @@ const rpc = z.object({
 });
 export async function handleMcp(
   body: unknown,
-  w: Workspace,
+  read: (scope: McpRead) => Promise<Workspace>,
   allowed: string[],
   run: (name: string, input: unknown, operation: unknown) => Promise<unknown>
 ) {
@@ -124,16 +128,19 @@ export async function handleMcp(
   const name = z.enum(enabled as (typeof tools)[number][]).parse(params.name);
   const args = z.record(z.string(), z.unknown()).parse(params.arguments ?? {});
   let records: unknown;
-  if (name === "get_timer") records = w.entries.find((e) => !e.end) ?? null;
-  else if (name === "get_billing_summary") records = billingSummary(w, summary.parse(args).client);
-  else if (
+  if (name === "get_timer") records = (await read({ name })).entries.find((e) => !e.end) ?? null;
+  else if (name === "get_billing_summary") {
+    const { client } = summary.parse(args);
+    records = billingSummary(await read({ name, client }), client);
+  } else if (
     name === "list_projects" ||
     name === "list_clients" ||
     name === "list_time_entries" ||
     name === "list_invoices"
   ) {
     const { offset } = page.parse(args);
-    const data =
+    const w = await read({ name, offset, limit: 100 });
+    records =
       name === "list_clients"
         ? w.clients
         : name === "list_projects"
@@ -150,7 +157,6 @@ export async function handleMcp(
                 due,
                 balance: number ? balance : 0
               }));
-    records = data.slice(offset, offset + 100);
   } else {
     const { operation, ...input } = writeSchema(name).parse(args);
     records = await run(name, input, operation);
