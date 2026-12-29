@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import { createServer } from "node:net";
 import { resolve } from "node:path";
 import { once } from "node:events";
-import { chromium } from "playwright";
+import { chromium, type Route } from "playwright";
 import { empty } from "../packages/contracts/index.ts";
 
 const target = process.argv[2];
@@ -231,9 +231,20 @@ try {
     assert.equal(page.url(), origin + "/");
     // An owner following a client bookmark must still see the portal, never the tracker.
     let portalReads = 0;
+    let pending: Route | undefined;
     await page.route(`${origin}/api/portal`, (route) => {
       assert.deepEqual(route.request().postDataJSON(), {});
       portalReads++;
+      const auth = route.request().headers().authorization;
+      if (auth === "Bearer waiting") {
+        pending = route;
+        return;
+      }
+      if (auth === "Bearer replacement")
+        return route.fulfill({
+          json: { issuer: "Studio", client: "second", name: "Second", currency: "USD", invoices: [] }
+        });
+      assert.equal(auth, "Bearer synthetic");
       if (portalReads === 1) return route.fulfill({ status: 503 });
       if (portalReads === 2)
         return route.fulfill({
@@ -250,6 +261,35 @@ try {
     assert.equal(await page.getByText("Demo · Total due").count(), 0);
     assert.equal(await page.evaluate(() => sessionStorage.getItem("portal")), null);
     assert.equal(page.url(), `${origin}/portal`);
+    // Following another private link in the same tab changes only the fragment.
+    const openReplacement = async () => {
+      await page.goto(`${origin}/portal#replacement`);
+      await page.getByText("Second · Total due").waitFor();
+      assert.equal(page.url(), `${origin}/portal`);
+    };
+    await openReplacement();
+    const started = page.waitForRequest(`${origin}/api/portal`);
+    await page.goto(`${origin}/portal#waiting`);
+    await started;
+    await page.getByText("Opening portal…").waitFor();
+    assert.equal(await page.getByText("Second · Total due").count(), 0);
+    assert(pending);
+    await openReplacement();
+    // A delayed denial for the previous link must not clear the current session.
+    const denied = page.waitForResponse((r) => r.url() === `${origin}/api/portal` && r.status() === 401);
+    await pending.fulfill({ status: 401 });
+    await (await denied).finished();
+    await page.reload();
+    await page.getByText("Second · Total due").waitFor();
+    await page.goto(`${origin}/portal#synthetic`);
+    await page.getByText("Portal unavailable.").waitFor();
+    assert.equal(await page.getByText("Second · Total due").count(), 0);
+    assert.equal(await page.evaluate(() => sessionStorage.getItem("portal")), null);
+    assert.equal(page.url(), `${origin}/portal`);
+    const readsBeforeReload = portalReads;
+    await page.reload();
+    await page.getByText("Open the latest private link you received.").waitFor();
+    assert.equal(portalReads, readsBeforeReload);
     // Locally cached sessions can outlive server access. Offer sign-in again without a redirect loop.
     await page.route(`${origin}/api/member`, (route) => route.fulfill({ status: 401 }));
     await page.goto(origin);
