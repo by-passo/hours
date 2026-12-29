@@ -6,6 +6,8 @@ For the complete scope, see the [screen comparison](#prototype-comparison), [acc
 
 ## Solo v0
 
+**29 December · reopening portal links (B9).** The [client portal](../apps/web/src/portal.tsx) clears the previous view when a different private link opens in the same tab. Each visit ignores late responses from earlier links. The [mobile browser check](../tests/worker-build-smoke.ts) covers recovery after a denied link, switching during a refresh, removing the fragment and reloading with or without a session. A bare portal address cannot authorize a fresh tab. The recipient needs the original private link.
+
 **28 December · portal reliability (B9, O1).** [Portal reads](../apps/web/server/portal.ts) validate the link and select the client's issued invoices in a single Postgres statement without locking the workspace. They request billable time only for links with shared progress. The [service regression](../tests/service.test.ts) checks database transfer size with 1,000 private archive rows, both sharing modes, replacement, audience and expiry. The [mobile Worker check](../tests/worker-build-smoke.ts) covers one retry after a 503 on the first workspace read and portal refresh, then revocation. Monitor hosted resource errors. Owner refreshes still transfer the workspace.
 
 **28 December · homepage navigation (F1, F3).** Keep `/` open for visitors and signed-in owners. A saved session changes [Sign in to Open tracker](../apps/web/src/landing.ts). The [browser journey](../tests/browser.ts) checks the explicit choice after email sign-in. The [built Worker](../tests/worker-build-smoke.ts) checks Back navigation, narrow layouts and a revoked session.

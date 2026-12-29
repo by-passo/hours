@@ -164,44 +164,61 @@ export const LivePortal = component$(() => {
   const data = useSignal<PortalData>();
   const message = useSignal("Opening portal…");
   useTask$(({ cleanup }) => {
-    let loading = false;
-    let stopped = false;
-    let last = "";
+    const unavailable = "Portal unavailable. Open the latest private link you received.";
+    let active: { token: string; loading: boolean; last: string } | undefined;
     const refresh = async () => {
-      if (loading || stopped) return;
-      loading = true;
+      const visit = active;
+      if (!visit || visit.loading) return;
+      visit.loading = true;
       try {
-        const next = await readSnapshot<PortalData>("/api/portal", sessionStorage.portal);
-        if (stopped) return;
-        last = new Date().toLocaleTimeString();
+        const next = await readSnapshot<PortalData>("/api/portal", visit.token);
+        if (visit !== active) return;
+        visit.last = new Date().toLocaleTimeString();
         data.value = next;
         message.value = "";
       } catch (e) {
+        if (visit !== active) return;
         data.value = undefined;
         if (e instanceof AccessExpired) {
-          stopped = true;
+          active = undefined;
           sessionStorage.removeItem("portal");
-          message.value = "Portal unavailable.";
+          message.value = unavailable;
         } else {
-          message.value = `Couldn’t refresh. Retrying…${last ? ` Last connected at ${last}.` : ""}`;
+          message.value = `Couldn’t refresh. Retrying…${visit.last ? ` Last connected at ${visit.last}.` : ""}`;
         }
       } finally {
-        loading = false;
+        visit.loading = false;
       }
     };
-    void refresh();
+    // A second private link can reuse the same document. Retire the previous
+    // visit before its pending refresh can show or erase another client's data.
+    const openLink = () => {
+      const incoming = location.hash.slice(1);
+      if (incoming) {
+        history.replaceState(null, "", "/portal");
+        sessionStorage.setItem("portal", incoming);
+      }
+      const token = incoming || sessionStorage.getItem("portal");
+      active = token ? { token, loading: false, last: "" } : undefined;
+      data.value = undefined;
+      message.value = active ? "Opening portal…" : unavailable;
+      void refresh();
+    };
+    openLink();
     const interval = setInterval(refresh, 10000);
+    window.addEventListener("hashchange", openLink);
     window.addEventListener("focus", refresh);
     window.addEventListener("online", refresh);
     cleanup(() => {
-      stopped = true;
+      active = undefined;
       clearInterval(interval);
+      window.removeEventListener("hashchange", openLink);
       window.removeEventListener("focus", refresh);
       window.removeEventListener("online", refresh);
     });
   });
   return data.value ? (
-    <Visitor data={data.value} />
+    <Visitor key={data.value.client} data={data.value} />
   ) : (
     <p class="center" role="status">
       {message.value}
